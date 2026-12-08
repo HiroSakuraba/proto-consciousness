@@ -16,8 +16,8 @@ from .adaptive_study import randomized_links
 from .embodied_study import (
     SIZE, Body, Incident, acquire, evaluation_cases, matrices, region, run_trial,
 )
-from .tissue import NODE_ALARM, PREPARE_COST, Physiology, Tissue
-from .vesicles import VesicleChannel, VesicleRule, VesicleTissue
+from .tissue import NODE_ALARM, PREPARE_COST, Metabolism, Physiology, Tissue
+from .vesicles import DemandNotice, IntakeRule, VesicleChannel, VesicleRule, VesicleTissue
 
 # Approximate observation model for the optional paid orientation action.
 STEER_MODEL = np.array([[[0.94, 0.05, 0.05], [0.06, 0.95, 0.95]]])
@@ -34,6 +34,7 @@ class DiagnosisArm:
     packets: bool = False
     payload_energy: float = 0.0
     remote_enabled: bool = True
+    intake: IntakeRule | None = None
 
 
 ARMS = {
@@ -55,6 +56,19 @@ PACKET_ARMS = {
     "isolated_packet_message_energy": DiagnosisArm(Physiology(), "isolated", packets=True, payload_energy=0.9),
 }
 
+METABOLISM = Metabolism()
+METABOLIC_PHYSIOLOGY = Physiology(metabolism=METABOLISM)
+METABOLIC_DIAGNOSTIC_ARMS = {
+    "pooled_original": ARMS["pooled_original"],
+    "local_full": ARMS["local_full"],
+    "isolated_local_probes": PACKET_ARMS["isolated_local_probes"],
+    "isolated_packet_message_energy": PACKET_ARMS["isolated_packet_message_energy"],
+    "isolated_metabolic_local_probes": DiagnosisArm(METABOLIC_PHYSIOLOGY, "isolated", remote_enabled=False),
+    "isolated_metabolic_legacy": DiagnosisArm(METABOLIC_PHYSIOLOGY, "isolated", packets=True, payload_energy=0.9),
+    "isolated_metabolic_forecast": DiagnosisArm(METABOLIC_PHYSIOLOGY, "isolated", packets=True,
+                                               payload_energy=0.9, intake=IntakeRule()),
+}
+
 
 def diagnostic_episode(incident: Incident, network: Network, model: np.ndarray, arm: DiagnosisArm) -> dict:
     body: Body | None = None
@@ -62,7 +76,8 @@ def diagnostic_episode(incident: Incident, network: Network, model: np.ndarray, 
         arguments = dict(site=incident.site, witness=incident.witness, physiology=arm.physiology)
         if arm.packets:
             body = VesicleTissue(network, region(incident.site), incident.declining, **arguments,
-                                 channel=VesicleChannel(incident.seed), carried_energy=arm.payload_energy)
+                                 channel=VesicleChannel(incident.seed), carried_energy=arm.payload_energy,
+                                 intake=arm.intake)
         else:
             body = Tissue(network, region(incident.site), incident.declining, **arguments)
         if arm.physiology.steer:
@@ -76,8 +91,13 @@ def diagnostic_episode(incident: Incident, network: Network, model: np.ndarray, 
         metrics.update({name: getattr(body, name) for name in metric_names})
         metrics["patient_node_distress_ticks"] = body.node_distress[body.patient]
         metrics["donor_node_distress_ticks"] = body.node_distress[1 - body.patient]
+        if body.physiology.metabolism is not None:
+            metrics["energy_produced"] = body.energy_produced
+            metrics["site_energy_produced"] = body.site_energy_produced
     if isinstance(body, VesicleTissue):
         metrics.update(body.channel.statistics())
+        if body.intake is not None:
+            metrics.update(body.intake_statistics())
     return metrics
 
 
@@ -124,6 +144,7 @@ class WarningResult:
     crossing: tuple[tuple[int, int], ...]
     energy_error: float
     packet_metrics: dict | None = None
+    site_production_before_load: float | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +152,7 @@ class WarningPackets:
     signal: bool = True
     energy: float = 0.0
     accept: bool = True
+    intake: IntakeRule | None = None
 
 
 PACKET_WARNING_ARMS = {
@@ -142,24 +164,43 @@ PACKET_WARNING_ARMS = {
     "isolated_packet_rejected": (True, WarningPackets(energy=0.9, accept=False)),
 }
 
+FORECAST_PACKETS = WarningPackets(energy=0.9, intake=IntakeRule())
+METABOLIC_WARNING_ARMS = {
+    # None leaves existing physiology intact. A numeric rate switches just
+    # the recipient's conversion rate; donors use the same default otherwise.
+    "isolated_predictive_no_metabolism": (FORECAST_PACKETS, None),
+    "isolated_metabolic_no_channel": (None, METABOLISM.rate),
+    "isolated_metabolic_legacy": (WarningPackets(energy=0.9), METABOLISM.rate),
+    "isolated_metabolic_reserve_only": (replace(FORECAST_PACKETS, intake=IntakeRule(forecast=False)), METABOLISM.rate),
+    "isolated_metabolic_forecast": (FORECAST_PACKETS, METABOLISM.rate),
+    "isolated_metabolic_slow": (FORECAST_PACKETS, 0.04),
+    "isolated_metabolic_fast": (FORECAST_PACKETS, 0.28),
+    "isolated_metabolic_energy_only": (replace(FORECAST_PACKETS, signal=False), METABOLISM.rate),
+}
+
 
 def warning_episode(
     case: WarningCase, network: Network, *, send_cue: bool, clamp_boundary: bool,
     turnover: bool, allow_preparation: bool = True, packets: WarningPackets | None = None,
+    site_production_rate: float | None = None,
 ) -> WarningResult:
     patch = region(case.site)
     # Keep the local allocation fixed if the outside cue source changes.
+    physiology = METABOLIC_PHYSIOLOGY if site_production_rate is not None else Physiology()
     arguments = dict(site=case.site, witness=(case.site + SIZE // 2) % SIZE,
-                     turnover=case.replacements if turnover else ())
+                     turnover=case.replacements if turnover else (), physiology=physiology)
     if packets is None:
         body = Tissue(network, patch, False, **arguments)
     else:
-        body = VesicleTissue(network, patch, False, **arguments,
-                             channel=VesicleChannel(case.seed), permit_intake=packets.accept)
+        body = VesicleTissue(network, patch, False, **arguments, channel=VesicleChannel(case.seed),
+                             permit_intake=packets.accept, intake=packets.intake)
+    if site_production_rate is not None:
+        body.production_rate[case.site] = site_production_rate
     delivered = False
     if isinstance(body, VesicleTissue) and packets is not None and body.can_release_between(case.source, case.site):
         signal = ("watch", "shortfall") if send_cue and packets.signal else None
-        token = body.channel.release(body, case.source, case.site, signal, packets.energy)
+        notice = DemandNotice(SHOCK, case.lead) if signal is not None and packets.intake is not None else None
+        token = body.channel.release(body, case.source, case.site, signal, packets.energy, notice=notice)
         if token is not None:
             received = body.await_offer(token, case.lead - 1)
             delivered = received is not None and received.signal is not None
@@ -178,6 +219,7 @@ def warning_episode(
         body.advance()
 
     energy_before_load = body.channel.delivered_energy if isinstance(body, VesicleTissue) else 0.0
+    site_production = body.site_energy_produced if physiology.metabolism is not None else None
     before = body.node_reserves[case.site]
     unserved = body.apply_load(case.site, SHOCK) if case.true_warning else 0.0
     avoided = body.node_reserves[case.site] >= NODE_ALARM and unserved <= 1e-10
@@ -191,11 +233,14 @@ def warning_episode(
     packet_metrics = body.channel.statistics() if isinstance(body, VesicleTissue) else None
     if packet_metrics is not None:
         packet_metrics["packet_energy_before_load"] = energy_before_load
+        if body.intake is not None:
+            packet_metrics.update(body.intake_statistics())
     return WarningResult(
         delivered, cue_tick, prepared, case.lead - cue_tick if prepared else 0, before, avoided,
         unserved, body.node_distress[1 - patch], body.shared_energy, body.upkeep_energy,
         body.wake_energy, body.traffic_cost, any(d.interrupted for d in body.deliveries),
-        any(d.repair_ticks for d in body.deliveries), tuple(sorted(crossings)), body.energy_error, packet_metrics,
+        any(d.repair_ticks for d in body.deliveries), tuple(sorted(crossings)), body.energy_error,
+        packet_metrics, site_production,
     )
 
 
@@ -250,16 +295,29 @@ def warning_summary(trials: list[tuple[WarningCase, WarningResult]]) -> dict:
     packet_metrics = [t.packet_metrics for t in actual if t.packet_metrics is not None]
     if packet_metrics:
         result.update({key: mean(row[key] for row in packet_metrics) for key in packet_metrics[0]})
+        refused = [t for t in actual if t.packet_metrics and t.packet_metrics.get("refused_sufficient_supply")]
+        if "refused_sufficient_supply" in result:
+            result["sufficient_supply_refusals"] = len(refused)
+            result["protected_given_sufficient_refusal"] = mean(t.avoided_shortage for t in refused) if refused else None
+    production = [t.site_production_before_load for t in actual if t.site_production_before_load is not None]
+    if production:
+        result["site_production_before_load"] = mean(production)
     return result
 
 
-def experiment(seeds: int, pairs: int, epochs: int, per_cell: int, *, vesicles: bool = False) -> dict:
+def experiment(
+    seeds: int, pairs: int, epochs: int, per_cell: int, *, vesicles: bool = False, metabolism: bool = False,
+) -> dict:
     diagnostics = defaultdict(list)
     warnings = defaultdict(list)
     diagnostic_seeds = []
     warning_seeds = []
-    diagnostic_arms = ARMS | PACKET_ARMS if vesicles else ARMS
-    warning_arms = (*WARNING_ARMS, *PACKET_WARNING_ARMS) if vesicles else WARNING_ARMS
+    if metabolism:
+        diagnostic_arms = METABOLIC_DIAGNOSTIC_ARMS
+        warning_arms = (*WARNING_ARMS, "isolated_no_packet", "isolated_packet_message_energy", *METABOLIC_WARNING_ARMS)
+    else:
+        diagnostic_arms = ARMS | PACKET_ARMS if vesicles else ARMS
+        warning_arms = (*WARNING_ARMS, *PACKET_WARNING_ARMS) if vesicles else WARNING_ARMS
     mediation = {"clamped_pairs": 0, "clamped_reserve_difference_max": 0.0,
                  "clamped_preparation_changes": 0, "intact_pairs": 0,
                  "intact_reserve_changes": 0, "intact_protection_changes": 0}
@@ -297,13 +355,17 @@ def experiment(seeds: int, pairs: int, epochs: int, per_cell: int, *, vesicles: 
             responses = {}
             for name in warning_arms:
                 disconnect, packets = PACKET_WARNING_ARMS.get(name, (False, None))
+                site_rate = None
+                if name in METABOLIC_WARNING_ARMS:
+                    packets, site_rate = METABOLIC_WARNING_ARMS[name]
+                    disconnect = True
                 network = Network(SIZE, isolated if disconnect else learned,
                                   failed=gateway if name == "relay_cut" else None)
                 response = warning_episode(
-                    case, network, send_cue=name not in ("no_cue", "isolated_no_packet"),
+                    case, network, send_cue=name not in ("no_cue", "isolated_no_packet", "isolated_metabolic_no_channel"),
                     clamp_boundary=name == "boundary_clamped",
                     turnover=name == "turnover", allow_preparation=name != "cue_no_preparation",
-                    packets=packets,
+                    packets=packets, site_production_rate=site_rate,
                 )
                 responses[name] = response
                 warnings[name].append((case, response))
@@ -335,8 +397,12 @@ def experiment(seeds: int, pairs: int, epochs: int, per_cell: int, *, vesicles: 
                 for name, rows in warnings.items()
             }
     design = {"seeds": seeds, "pairs_per_seed": pairs, "training_epochs": epochs, "cue_cases_per_cell": per_cell}
-    if vesicles:
+    if vesicles or metabolism:
         design["vesicles"] = asdict(VesicleRule())
+    if metabolism:
+        design["metabolism"] = asdict(METABOLISM)
+        design["intake"] = asdict(IntakeRule())
+        design["recipient_rates"] = {name: rate for name, (_, rate) in METABOLIC_WARNING_ARMS.items() if rate is not None}
     return {
         "design": design,
         "diagnostics": by_condition, "diagnostic_seeds": diagnostic_seeds,
@@ -353,10 +419,12 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--cue-cases", type=int, default=12)
     parser.add_argument("--vesicles", action="store_true", help="include optional medium packets and isolated controls")
+    parser.add_argument("--metabolism", action="store_true", help="compare local production and forecast-based packet uptake")
     args = parser.parse_args()
     if min(args.seeds, args.pairs, args.epochs, args.cue_cases) <= 0:
         parser.error("all counts must be positive")
-    print(json.dumps(experiment(args.seeds, args.pairs, args.epochs, args.cue_cases, vesicles=args.vesicles), indent=2))
+    print(json.dumps(experiment(args.seeds, args.pairs, args.epochs, args.cue_cases,
+                               vesicles=args.vesicles, metabolism=args.metabolism), indent=2))
 
 
 if __name__ == "__main__":

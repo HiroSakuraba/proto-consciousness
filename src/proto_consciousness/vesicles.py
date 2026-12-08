@@ -30,11 +30,35 @@ class VesicleRule:
 
 
 @dataclass(frozen=True)
+class DemandNotice:
+    """A sender's forecast of a load, which the recipient may choose to act on."""
+
+    energy: float
+    due: int
+
+    def __post_init__(self) -> None:
+        if not isfinite(self.energy) or self.energy < 0 or self.due < 0:
+            raise ValueError("A notice needs a finite nonnegative load and due tick")
+
+
+@dataclass(frozen=True)
+class IntakeRule:
+    forecast: bool = True
+    reserve_target: float = 4.8
+    horizon: int = 4
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.reserve_target <= NODE_CAP or self.horizon < 1:
+            raise ValueError("Intake requires a feasible reserve target and a positive horizon")
+
+
+@dataclass(frozen=True)
 class Offer:
     source: int
     recipient: int
     signal: tuple[str, str] | None
     energy: float
+    notice: DemandNotice | None = None
 
 
 @dataclass(frozen=True)
@@ -74,7 +98,7 @@ class VesicleChannel:
 
     def release(
         self, body: Tissue, source: int, recipient: int, signal: tuple[str, str] | None,
-        energy: float,
+        energy: float, *, notice: DemandNotice | None = None,
     ) -> int | None:
         if not isfinite(energy) or energy < 0:
             raise ValueError("Vesicle cargo must be finite and nonnegative")
@@ -107,7 +131,7 @@ class VesicleChannel:
         rng = Random(self.seed * 1000003 + source * 3001 + recipient * 97 + serial)
         arrival = body.tick + self.delay(span) + rng.randrange(3)
         encountered = rng.random() < self.encounter_probability(span)
-        self.pending[token] = InFlightOffer(Offer(source, recipient, signal, cargo), arrival,
+        self.pending[token] = InFlightOffer(Offer(source, recipient, signal, cargo, notice), arrival,
                                             body.tick + self.rule.ttl, encountered)
         return token
 
@@ -161,6 +185,10 @@ class VesicleTissue(Tissue):
     channel: VesicleChannel = field(default_factory=lambda: VesicleChannel(0))
     permit_intake: bool = True
     carried_energy: float = 0.0
+    intake: IntakeRule | None = None
+    refused_sufficient_supply: int = field(default=0, init=False)
+    refused_late_notice: int = field(default=0, init=False)
+    refused_uptake_cost: int = field(default=0, init=False)
 
     def can_release_between(self, source: int, target: int) -> bool:
         return region(source) != region(target) and target not in self.network.neighbors[source]
@@ -169,11 +197,39 @@ class VesicleTissue(Tissue):
         if not self.permit_intake or offer.recipient not in (self.site, self.witness):
             return False
         cost = self.channel.rule.uptake_cost
-        stored = self.node_reserves[offer.recipient]
+        node = offer.recipient
+        stored = self.node_reserves[node]
+        if stored < cost:
+            self.refused_uptake_cost += 1
+            return False
+        if self.intake is not None:
+            if offer.notice is not None:
+                ticks = offer.notice.due - self.tick
+                if ticks <= 0:
+                    self.refused_late_notice += 1
+                    return False
+                target = NODE_ALARM + offer.notice.energy
+            elif offer.energy > 0.0:
+                ticks = self.intake.horizon
+                target = self.intake.reserve_target
+            else:
+                # Pure diagnostic traffic requires the ability to pay for it.
+                return offer.signal is not None
+            projected = self.project_reserve(node, ticks) if self.intake.forecast else stored
+            if projected >= target:
+                self.refused_sufficient_supply += 1
+                return False
         if offer.signal is not None:
-            return stored >= cost
+            return True
         usable = min(NODE_CAP - stored + cost, offer.energy * self.channel.rule.usable_fraction)
-        return stored >= cost and usable > cost
+        return usable > cost
+
+    def intake_statistics(self) -> dict:
+        return {
+            "refused_sufficient_supply": self.refused_sufficient_supply,
+            "refused_late_notice": self.refused_late_notice,
+            "refused_uptake_cost": self.refused_uptake_cost,
+        }
 
     def _settle_medium(self) -> None:
         self.channel.settle(self, self.accepts)
