@@ -1,3 +1,110 @@
-# New repo
+# Proto-consciousness reference simulator
 
-This repo was created by a Cursor cloud agent.
+A Python reference implementation of stages A and B from Benjamin Schulz,
+*Proto-consciousness, revised (Revision 3)*. The design document is
+[docs/proto-consciousness-rev3.html](docs/proto-consciousness-rev3.html).
+
+The simulator is a discrete-tick organism made of units with an energy reserve
+`E`, a heat load `T`, a memory (a posterior table plus a slower trace), and a
+bounded modulatory state
+
+```text
+g = (channel weights w, plasticity η, planning depth H, policy temperature τ)
+```
+
+Stage A is one unit in a two-cause arena (an obstruction and a fatigued
+actuator produce the same failed movement). Stage B is two complementary
+probes on an 8-unit lattice, with communication cost and a residual monitor
+for a cause the table was not given. Stages C–G have interfaces only. Stage H
+and the welfare review are documentation.
+
+## Run
+
+```bash
+python -m pip install -e ".[dev]"
+pytest
+python -m proto_consciousness
+```
+
+`pytest` runs the contract checks and the pass conditions. The runner prints
+the pass-condition table. Episodes are deterministic given their seeds.
+Requires Python 3.11+ and NumPy.
+
+## Layout
+
+| Module | Role |
+| --- | --- |
+| `contract.py` | Bounds, costs, gates, and the reference choices below |
+| `physics.py` | Energy ledger, antisymmetric transfers, heat |
+| `modulation.py` | Leaky bounded update of `g`, with the two uncertainties kept separate |
+| `bayes.py` | Likelihood table, posterior, residual monitor |
+| `policy.py` | Hand-written score: viability, value of information, cost |
+| `messages.py`, `routing.py` | Delayed messages, 2×4 lattice, column cut |
+| `simulator.py` | Synchronous reference tick, plus a seeded async schedule |
+| `checks.py` | The stage A and B episodes |
+| `future.py` | Stage list, untrained learning track, empty workspace, light-cone and access stubs |
+
+One synchronous tick:
+
+1. Settle transfers that have arrived, and deliver messages whose delivery tick has come. Fold that evidence into the posterior.
+2. Read a noisy local packet (energy, heat, contact). The hidden cause is not in the packet.
+3. Update the urgency signal `D` and, unless `g` is clamped, the modulatory state.
+4. Choose actions from that snapshot.
+5. Resolve transfer requests together, scaling each unit's outflows to the stock not already committed to basal cost and the action.
+6. Apply costs, motion, heat, and uptake.
+7. Fold the acting unit's own new observation and queue anything a neighbor must carry.
+8. Record the ledger, provenance, and distress-time.
+
+An async schedule applies each unit's transfers immediately in a seeded order.
+A gift can be spent onward in the same tick. The synchronous schedule cannot.
+
+## Stage status
+
+| Stage | Status |
+| --- | --- |
+| A. One loop | Implemented. One unit, two-cause arena, energy and heat ledger, bounded `g`, Bayesian table, hand-written policy. |
+| B. Collective inference | Implemented. Complementary weak probes, precise remote probe, 8-unit lattice, hop cost, residual monitor. |
+| C. Anticipation, body, and repair | Deferred. Slow regional states, both coupling conditions, mutable links, opacity ablation. |
+| D. Organism as a target of inference | Deferred. Randomized faults, correlated brownouts, diagnostic actions. |
+| E. Collective attention | Deferred. The tick already calls an empty one-slot workspace. |
+| F. Flexible access | Deferred. Binding, rehearsal, report, attention model. |
+| G. Growth | Deferred. Same rules at 8, 32, and 128. Do not scale past 32 without the welfare review below. |
+| H. Substrate experiments | Documentation only. No hardware port. No result at this stage is a claim of experience. |
+
+The matched learning track (`future.LearningTrack`) stays unready. The
+simulator will not take actions from it until a predictor has been checked
+against this simulator, which is the order the design asks for.
+
+## Welfare gate
+
+Distress-time is logged from stage A: ticks on which urgency `D` is at or
+above 0.55, and ticks on which that happens with no reserve left to act.
+The heat episodes that drive `D` are capped (default 12 high-urgency ticks,
+shorter in the logging check) by removing the heat leak. Tasks used here have
+a rest or a probe that can bring urgency back down.
+
+Before scaling past 32 units in stage G, and before any stage H experiment
+with physical stakes, rescore the design's indicator table and have it
+reviewed by someone outside the build. Proceed, modify, or stop on that
+review. This repository does not perform that review.
+
+## Choices where the design left the rule open
+
+These are reference choices for this pass, not claims about consciousness.
+
+- **Two horizons.** `D` is the logistic urgency of the worst viability margin over a fixed monitor of 4 steps under the default rest policy. Planning depth is a separate component of `g` and sets how far a candidate move is rolled out. A fixed monitor lets a slow bodily trend raise `D` before depth has lengthened.
+- **Direction of `g`.** Sustained positive revisions in `D` raise plasticity and planning depth. Unexpected uncertainty (an error larger than the noise the unit already models) lowers that channel's weight and raises policy temperature. Expected uncertainty does not. Low reliability lowers the weight. Corroboration blunts the weight drop. The trace holds while the forecast is still worsening and decays when the revision is negative, so `g` leaks back instead of latching.
+- **Memory.** The posterior is a full Bayesian update, so the table stays auditable. Plasticity `η` blends a separate trace toward that posterior and updates reliability. Channel weights exponentiate the likelihood.
+- **Resolved and residual.** A known cause is resolved at posterior 0.75. An observation is flagged when its marginal likelihood under the known causes is below 0.05. The posterior is then left unchanged. The ungated table, on the anomalous move used here, would have committed to obstruction and chosen a detour.
+- **Two different probes.** The ambiguity result uses a weak internal view and a weak external view (likelihood 0.72 against 0.28). Neither symbol reaches 0.75; the modal pair reaches about 0.82. Noisy trials are less tidy: the exact rate at which both views correctly resolve an obstruction is about 0.52, because conflicting draws stay unresolved and a minority resolve the wrong way. The message-cut comparison uses the modal draws, which are unambiguous about the mechanism. The reserve result uses a precise remote look (0.90 against 0.10) against the cheap weak internal probe. Two equally informative probes would not change order with reserve, because the cheaper one has the higher net score whenever both are affordable.
+- **Cost.** A spend that would leave `E` below 8 is infeasible. A spend that stays viable still costs more as the cushion above that floor shrinks. Stage A's "whether to probe" comparison uses task reward 0.8. Stage B's "which information" comparison uses task reward 2.0. The same prior is used in both, so the uncertainty matches. The remote cost is 3 hops × 1.6.
+- **Message cut.** The cut is every edge between column 1 and column 2 of the 2×4 lattice. That disconnects the actor (cell 0) from the window (cell 3). Forwarding does not search for a way around.
+- **Risk-cost control.** The utility already includes breach. The extra control adds a penalty on the immediate energy margin and holds `g` at its resting value. It does not lengthen the rollout. A separate trial sets only planning depth to 3, with every other component at rest, so the motor switch can be attributed to depth.
+- **Body held fixed for the motor comparison.** The heat exposure runs free, clamped, and risk-cost units on the same rest policy, so `E` and `T` match while `g` diverges. The later move-versus-rest choice uses those `g` vectors on one shared body (`E=30`, `T=40`) and one shared trap cue three steps out.
+
+## What the pass table is
+
+The runner's rows are the stage A and B pass conditions from the design's
+implementation table. A row passes only when the measured numbers meet the
+gates in `checks.py`. The tests assert those numbers directly. Distress-time
+is printed under the table and is not one of those gates.

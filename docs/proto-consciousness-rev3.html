@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proto-consciousness, revised</title>
+<meta name="claude:search" content="A research design document for building an artificial organism from small self-maintaining units and testing it for access consciousness. It lays out six engineering paths, a staged build plan with pass conditions, a cognitive-light-cone benchmark, theory-specific experiments on phenomenal consciousness, and a welfare protocol. Long-form technical write-up with tables, formulas and pseudocode on a pale paper background with deep green accents.">
+<meta name="description" content="Six engineering paths from local sensorimotor loops to a collective artificial organism, with access-consciousness tests, theory-specific phenomenal experiments, and a welfare protocol.">
+<style>
+:root{color-scheme:light;--ink:#20251f;--muted:#4c554a;--paper:#fbfaf4;--panel:#f1f0e6;--rule:#d5d9c9;--green:#255c47;--deep:#1a3d31;--accent:#bfe4cf;--white:#fffdf7;--warn:#7a4a12;--warnbg:#f7efe1}
+*{box-sizing:border-box}html{scroll-padding-top:1rem}
+body{margin:0;background:var(--paper);color:var(--ink);font:1.04rem/1.68 system-ui,sans-serif}
+.hero{background:var(--deep);color:var(--white);padding:clamp(2.25rem,7vw,6rem) 0 clamp(2rem,5vw,4rem);border-bottom:6px solid var(--accent)}
+.wrap{width:min(74rem,calc(100% - 2.5rem));margin-inline:auto}.hero p{max-width:55rem;color:#e0ebdf}
+h1,h2,h3{line-height:1.16;letter-spacing:-.025em;margin:0 0 .8rem;font-family:Georgia,serif}
+h1{font-size:clamp(2.45rem,8vw,6.25rem);overflow-wrap:break-word}
+h2{font-size:clamp(1.8rem,4vw,3.1rem)}
+h3{font-size:1.42rem}.hero .subtitle{font:clamp(1.18rem,2.6vw,1.75rem)/1.36 Georgia,serif;margin:.6rem 0 1.1rem}
+p{margin:.65rem 0 1rem}.hero p:last-child{margin-bottom:0}
+main{padding:0 0 3.5rem}section{margin:3.75rem 0}nav{padding:1rem 0;border-bottom:1px solid var(--rule)}
+nav ul{display:flex;flex-wrap:wrap;column-gap:1.4rem;row-gap:.35rem;margin:0;padding:0;list-style:none}
+nav a{font-weight:650;text-decoration:none}a{color:var(--green);text-underline-offset:.16em}a:hover{text-decoration:underline}a:focus-visible{outline:2px solid var(--green);outline-offset:4px}
+.lead{font-size:1.14rem;max-width:64rem}.note{background:var(--panel);border-left:4px solid var(--green);padding:.7rem 1rem;margin:1.2rem 0}
+.note.caution{background:var(--warnbg);border-left-color:var(--warn)}
+.note p:last-child,.route p:last-child,.path>p:last-child{margin-bottom:.25rem}
+ol,ul{padding-left:1.35rem}li+li{margin-top:.4rem}nav li+li{margin-top:0}
+.path{padding:1.55rem 0 1.85rem;border-top:1px solid var(--rule)}.path:last-child{border-bottom:1px solid var(--rule)}
+.methods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:1.2rem 0}
+.route{background:var(--white);border:1px solid var(--rule);padding:.95rem 1rem}
+.route h4{font-size:1.02rem;margin:0 0 .55rem;color:var(--deep)}
+.route ol{margin:.5rem 0 0}
+.table-scroll{overflow-x:auto;margin:.9rem 0 1.3rem}.table-scroll:focus-visible{outline:2px solid var(--green)}
+table{border-collapse:collapse;width:100%;font-size:.96rem}th,td{padding:.65rem .75rem;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}thead th{background:var(--panel);color:var(--deep)}tbody th{font-weight:680}caption{text-align:left;font-weight:680;margin-bottom:.6rem}
+tr.new th,tr.new td{background:#f3f8f2}
+.formula,pre{background:var(--panel);border-radius:.25rem;padding:.8rem 1rem;margin:.8rem 0 1rem;color:#253b30;overflow-wrap:anywhere}
+.formula div+div{margin-top:.35rem}.formula code,code,pre{font-family:ui-monospace,Consolas,monospace;font-size:.92em}
+pre{white-space:pre-wrap;line-height:1.55}sup{font-size:.74em;line-height:0;margin-left:.18em}sup a{text-decoration:none;color:var(--green);font-weight:700}
+.loop{display:grid;grid-template-columns:repeat(4,1fr);gap:.55rem;margin:1.1rem 0;padding:0;list-style:none}
+.loop li{margin:0;padding:.74rem;border-top:3px solid var(--green);background:var(--panel)}
+.loop strong{display:block;color:var(--deep)}.small{font-size:.94rem;color:var(--muted)}
+.sources{padding-left:1.6rem}.sources li{margin:.6rem 0}
+.tag{display:inline-block;font-size:.78rem;font-weight:650;color:var(--deep);background:var(--accent);border-radius:.2rem;padding:0 .35rem;margin-left:.3rem;vertical-align:.1em}
+@media(max-width:720px){.methods{grid-template-columns:1fr}.loop{grid-template-columns:1fr 1fr}section{margin:2.7rem 0}th,td{padding:.55rem}.wide{min-width:40rem}}
+@media print{body{background:white;font-size:10pt}.wrap{width:100%}.hero{background:white;color:var(--ink);padding:0 0 1rem;border-color:var(--rule)}.hero p{color:var(--ink)}nav{display:none}section{margin:1.5rem 0}.route,tr{break-inside:avoid}a{color:inherit}h2,h3,h4{break-after:avoid}.table-scroll{overflow:visible}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <h1>Proto-consciousness</h1>
+    <p class="subtitle">A research design for an artificial organism that grows into a collective self, with tests for access consciousness and theory-specific experiments on phenomenal consciousness</p>
+    <p>Start with one unit whose actions change what it senses and whose experiences change how it acts. Compose those units until the whole can anticipate needs, build a model of its surroundings, investigate failures in its own way of sensing, and model where its own attention goes. Judge growth by the goals the collective can pursue across space and time. Test access consciousness directly. Treat phenomenal consciousness as a set of competing theoretical predictions to be tested on the same organism, and protect the organism’s welfare in case any of them turn out to be right.</p>
+    <p class="small" style="color:#cfe0d2">Revision 3. This merges the careful second draft with the useful mechanisms of the “Unified Access &amp; Phenomenal Architecture” draft. Items new in this revision are marked <span class="tag">new</span>. A full list of changes is <a href="#changes" style="color:var(--accent)">at the end</a>.</p>
+  </div>
+</header>
+<main class="wrap">
+<nav aria-label="Contents">
+  <ul>
+    <li><a href="#unit">The building block</a></li>
+    <li><a href="#paths">Six paths</a></li>
+    <li><a href="#workspace">Selective broadcast</a></li>
+    <li><a href="#access">Access-consciousness tests</a></li>
+    <li><a href="#light-cone">Cognitive light cone</a></li>
+    <li><a href="#prototype">Build sequence</a></li>
+    <li><a href="#phenomenal">Phenomenal-consciousness research</a></li>
+    <li><a href="#welfare">Welfare protocol</a></li>
+    <li><a href="#changes">What changed</a></li>
+    <li><a href="#sources">Sources</a></li>
+  </ul>
+</nav>
+
+<section id="unit">
+  <h2>The smallest experience-bearing loop</h2>
+  <p class="lead">The McCulloch–Pitts inspiration is the move from a simple primitive to a compositional theory. Here the primitive is a unit that can use a past encounter to change its next action and the way it processes its next input. Each unit has a body state, imperfect access to that state, local action, a bounded modulatory state, and some memory. The same interface can describe a single unit, a patch of tissue, or a larger collective.<sup><a aria-label="Source 1" href="#ref-mp">[1]</a></sup></p>
+  <ol class="loop" aria-label="Four steps in the local loop">
+    <li><strong>Sense</strong> Sample internal condition, body strain, exterior contact, and neighbor messages.</li>
+    <li><strong>Anticipate and modulate</strong> Estimate how candidate actions could change observations and viability, and let that forecast set how the unit weighs evidence and plans.</li>
+    <li><strong>Act</strong> Spend resources to move, transfer energy, signal, or deliberately probe.</li>
+    <li><strong>Retain</strong> Update local memory, a prediction, or a physical connection, at a rate the modulatory state sets.</li>
+  </ol>
+  <p><strong>Interoception</strong> is sensing and inferring what is happening inside the body. <strong>Homeostasis</strong> maintains viable conditions. <strong>Allostasis</strong>, as used here, is anticipatory regulation that changes behavior before local conditions become critical. An internal condition has functional significance when it changes what the unit notices, learns, or does. Solms’s proposal that affect is the earliest form of consciousness motivates this design. The measurable target is functional affect: a bodily forecast that changes processing, not only a cost term. Whether any such system has subjective experience remains open, and the <a href="#phenomenal">phenomenal section</a> treats it as a theory-dependent question.<sup><a aria-label="Source 2" href="#ref-solms">[2]</a> <a aria-label="Source 3" href="#ref-allostasis">[3]</a></sup></p>
+  <h3>A minimal mathematical contract</h3>
+  <p>Give each unit an energy reserve <var>E</var>, a heat load <var>T</var>, memory <var>m</var>, and a bounded modulatory state <var>g</var>. The simulator maintains the physical state. A unit receives noisy local readings, local contact, and delayed messages from connected neighbors. It can spend energy to act, draw from a resource source, or transfer energy to a neighbor. The reference simulator runs in discrete or event-driven ticks. One possible discrete-time update is:</p>
+  <div class="formula" aria-label="Local equations for energy, memory, predictive risk, and modulatory state">
+    <div><code>E<sub>i</sub>(t+1) = E<sub>i</sub>(t) + uptake<sub>i</sub> − basal<sub>i</sub> − cost(a<sub>i</sub>) + Σ<sub>j</sub> F<sub>ji</sub>   with F<sub>ji</sub> = −F<sub>ij</sub></code></div>
+    <div><code>D<sub>i</sub>(a,H) = P(predicted body state leaves its viable range within H steps | local history, a, then the default policy)</code></div>
+    <div><code>g<sub>i</sub>(t+1) = clip( g<sub>i</sub>(t) + κ·[ f(ΔD<sub>i</sub>, corroboration<sub>i</sub>, reliability<sub>i</sub>) − g<sub>i</sub>(t) ], g<sub>min</sub>, g<sub>max</sub> )</code></div>
+    <div><code>g<sub>i</sub> = (channel weights w<sub>i,c</sub>, plasticity η<sub>i</sub>, planning depth H<sub>i</sub>, policy temperature τ<sub>i</sub>)</code></div>
+    <div><code>m<sub>i</sub>(t+1) = U(m<sub>i</sub>(t), a<sub>i</sub>(t), local observations at t+1; learning rate η<sub>i</sub>)</code></div>
+  </div>
+  <p>Constrain outgoing transfers to available stock and charge every active probe to the energy budget. Heat evolves with activity, dissipation, and local exchange. Start with calibrated rules for energy and heat, then let units learn uncertain dependencies. <var>D</var> is one candidate urgency signal. The revision in predicted risk after an encounter can serve as a simple signed signal of improvement or deterioration when compared at the same horizon and reference policy. Keep uncertainty about the world separate from risk to the body. A unit can be unsure about its surroundings and presently safe.</p>
+  <p><span class="tag">new</span> The modulatory state <var>g</var> is a small vector, not one gain. Its components move separately: sustained deterioration in <var>D</var> can raise plasticity and planning depth, while low measured reliability of a channel lowers that channel’s weight. Following Yu and Dayan, keep expected uncertainty (known noise) and unexpected uncertainty (evidence that the model has gone wrong) as separate inputs to <var>f</var>, because they call for different changes in processing. The leak κ and the bounds keep the state from latching. The design makes no assumption about direction: whether urgency should narrow or widen attention, or shorten or lengthen plans, is an experimental outcome.<sup><a aria-label="Source 19" href="#ref-neuromodulation">[19]</a></sup></p>
+  <div class="note"><p><strong>What counts as experience in this design?</strong> Two units with the same present input can act differently because earlier action–outcome loops left different traces. To establish that the trace matters, reset it while holding current inputs fixed and measure the loss of the acquired behavior.</p></div>
+  <div class="note"><p><strong>One organism, two kinds of question.</strong> <span class="tag">new</span> Access consciousness can be tested in software, because it concerns what information is available for reasoning, action, and report. Some theories of phenomenal consciousness also make claims about the physical substrate. Write the local dynamics so a small verified piece can later be run in continuous time on physical hardware, without a global stepping loop, for the theory-specific experiments in <a href="#phenomenal">stage H</a>. That port tests a theory’s prediction. It does not, by itself, establish experience.</p></div>
+</section>
+
+<section id="paths">
+  <h2>Six paths from units to an organism</h2>
+  <p>Each path has an artificial-life route using hand-written local rules or a neural cellular automaton (NCA), and a machine-learning route using conventional models. Both use the same environment, local information limits, and tests. In an NCA, a small learned update rule runs at every cell using its state and a local neighborhood. Growth and regeneration of a pattern are established demonstrations of this approach. Closed-loop viability and cognition are additional experiments.<sup><a aria-label="Source 4" href="#ref-nca">[4]</a></sup></p>
+
+  <article class="path" id="physiology">
+    <h3>1. Couple units through shared physiology</h3>
+    <p>Make the outcome of one unit’s action change what its neighbors can afford to do. A hot or energy-poor patch can ask for help before damage occurs. Donors decide how much they can spare, and the transfer has a capacity and travel time. Keep resource flow separate from distress messages so the collective can learn when a warning merits an intervention.</p>
+    <div class="methods">
+      <div class="route">
+        <h4>ALife and NCA</h4>
+        <ol>
+          <li>Start with two connected cells. Use a local demand rule, a bounded energy transfer, and a configurable delay on distress messages.</li>
+          <li>Tile the rule across a grid. Add a distress channel that spreads with decay and a distinct response for heat, such as slowing nearby actuators.</li>
+          <li>In an NCA, train a shared local network to emit transfer, activity, and modulation proposals from sensed channels. Enforce conservation and capacity in the simulator. Train over random failures, resource locations, and update orders, including asynchronous schedules.</li>
+        </ol>
+      </div>
+      <div class="route">
+        <h4>ML and AI</h4>
+        <ol>
+          <li>Fit a local predictor for future temperature and energy from action and message history. Start with a small recurrent network or linear state-space model.</li>
+          <li>Use a parameter-shared graph policy to choose movement, transfer, or rest. Use local observations and delivered messages for the primary training and execution route. Evaluate a critic with privileged training information as a separate upper-bound comparison. Its gradients influence training even if the actor’s execution inputs are local.<sup><a aria-label="Source 20" href="#ref-lowe">[20]</a></sup></li>
+          <li>Make loss of viability costly and include the actual resource budget. Compare the learned controller with threshold allocation and constrained model-predictive control.</li>
+        </ol>
+      </div>
+    </div>
+    <p><strong>Make affect change the way the system processes information.</strong> Treat <var>D</var> as a forecast of bodily risk. Use sustained changes in that forecast, corroboration, and measured channel reliability to drive the bounded modulatory state <var>g</var>. Let that state alter sensory weighting, plasticity, and the balance between habitual actions and planning. Test the direction of each effect separately. A threatened patch might give more weight to a reliable internal signal, downweight a failing sensor, or plan farther ahead when help takes time. Compare a risk cost alone, risk plus fixed modulation, and learned modulation while holding bodily inputs, energy transfers, and resource budgets fixed.<sup><a aria-label="Source 19" href="#ref-neuromodulation">[19]</a></sup></p>
+    <p><strong>Check stability as messages and resources take longer to arrive.</strong> Reserve stock when a transfer is accepted. Honor each transfer ID once and release unused reservations on expiry. Count commitments already in transit when deciding whether to send more. For distress, add separate on/off thresholds and a refractory period, then sweep delay, loss, size, and gain. <span class="tag">new</span> Normalize distress decay by local neighbor count so the same rule neither sets off runaway alarm cascades on large grids nor goes silent on sparse ones. Look for self-sustaining alarms, unmet need, and repeated reversal of net flow. Check frozen-policy transfer with shuffled position, resource placement, starting roles, and link delays to expose training shortcuts.</p>
+    <p><strong>Evidence of growth.</strong> Put a cool, well-fed patch beyond direct sensing range of a threatened patch. Increase their separation. Measure how far the tissues can deliver useful help by the deadline, survival at the worst-off patch, and the cost to donors. Silence distress messages or shuffle their destinations while preserving message rate. Improvement at the recipient and survival at the donor jointly establish viable collective regulation. Separately, clamp <var>g</var> at its resting value with transfers unchanged and measure which processing changes and survival gains disappear.<sup><a aria-label="Source 16" href="#ref-homeostatic-rl">[16]</a></sup></p>
+  </article>
+
+  <article class="path" id="body">
+    <h3>2. Let the body carry part of the memory</h3>
+    <p>Give the body connections that can change stiffness, conductance, or attachment. Those connections affect where the organism can reach, which signals propagate, and how the next encounter unfolds. In <i>Lacrymaria olor</i>, retraction and buckling help redirect the next sweep. In snowflake yeast, division timing changes cluster branching and fracture behavior. These motivate two time scales for the artificial body: fast deformation and slower changes in organization.<sup><a aria-label="Source 5" href="#ref-lacrymaria">[5]</a> <a aria-label="Source 6" href="#ref-yeast">[6]</a></sup></p>
+    <div class="methods">
+      <div class="route">
+        <h4>ALife and NCA</h4>
+        <ol>
+          <li>Give neighboring cells springs or conducting edges with one slow state per edge. For example, repeated strain changes stiffness and unused edges relax toward baseline. Give each edge a noisy interoceptive readout of strain and conductance.</li>
+          <li>Add energy-limited attachment, replacement, or sprouting. Assign asynchronous updates and log which local events produce larger structural changes.</li>
+          <li>Train a growing NCA with episodes that require probing, bridging, and repair. Use task performance and viable recovery across environments as objectives. A target image can serve as a morphogenesis baseline.</li>
+        </ol>
+      </div>
+      <div class="route">
+        <h4>ML and AI</h4>
+        <ol>
+          <li>Use a mass–spring simulator and a graph network to predict the consequences of local physical changes. Graph Network-based Simulators provide a precedent for transferable learned dynamics. Keep rollouts short and correct them against simulator state to limit compounding drift.<sup><a aria-label="Source 7" href="#ref-gns">[7]</a></sup></li>
+          <li>Train a local policy to adjust edge properties under a construction and maintenance budget. Use supervised rollouts initially, then optimize repair and sensing performance with the learned or physical simulator.</li>
+          <li>Hold out attachment patterns, obstacles, and damage shapes. Allow the same parameters to run on larger graphs.</li>
+        </ol>
+      </div>
+    </div>
+    <p><strong>Give the collective access to what the body stores.</strong> Add noisy proprioceptive channels for strain, joint position, or conductance. A patch can actively test its own links with a small pulse, infer an internal state such as stiffness, and make that estimate available to other patches. Keep fast mechanics differentiable on a fixed graph. Handle discrete attachment and detachment in a separate rule or policy over a bounded set of edge edits. Check multi-step predictions against the physical simulator before using them for longer rollouts.</p>
+    <p><strong>Interoceptive opacity ablation.</strong> <span class="tag">new name</span> Separate mechanical benefit from flexible access by silencing the strain readout with the structure intact. Require the same learned estimate to support two distinct actions, such as choosing where to grip and where to apply a repair, and add a third task introduced only at test time. If the body still helps the trained task but the new task fails without the readout, the body’s memory was being exploited, not read.</p>
+    <p><strong>Evidence of growth.</strong> Train in an arena with a route around an obstacle. Reset only slow edge states, then separately reset only the controller’s recurrent memory. Measure which intervention removes the acquired route. Compare against a frozen body and a body with shuffled edge states. On larger bodies, test whether repair restores a longer resource corridor or a wider coordinated search.</p>
+  </article>
+
+  <article class="path" id="organs">
+    <h3>3. Compose allostatic organs</h3>
+    <p>Let a patch expose the same interface as a cell at a slower time scale. It reports a forecast, the time at which help will matter, and actions it can commit to. A pipe-like patch can offer transport. A cooling patch can promise to draw heat away. Collective action can reorganize around a coming shortage while the component loops continue to handle local fluctuations. Cellular active-inference models of morphogenesis provide a precedent for treating collective shape as the outcome of interacting local loops.<sup><a aria-label="Source 15" href="#ref-morphogenesis">[15]</a></sup></p>
+    <div class="methods">
+      <div class="route">
+        <h4>ALife and NCA</h4>
+        <ol>
+          <li>Start with two identifiable patches. Give each a local signal that encodes urgency and forecast lead time, and a simple acceptance signal for a promise of help.</li>
+          <li>Let the patches specialize through position, resources, or local history. Charge messages and reserve resources for accepted commitments. Use bounded patch interfaces so slow regional states stay distinct instead of dissolving into grid-wide waves.</li>
+          <li>Introduce intermediate relay patches or learn a shared slow update for regional states. Compare against the same fast local controllers without slow forecasts.</li>
+        </ol>
+      </div>
+      <div class="route">
+        <h4>ML and AI</h4>
+        <ol>
+          <li>Use hierarchical reinforcement learning with <em>options</em> such as transfer until a local reserve is restored. Each option is a closed-loop policy with a termination condition.<sup><a aria-label="Source 8" href="#ref-options">[8]</a></sup></li>
+          <li>Learn patch summaries that retain information about future shortage, delivery time, and spare capacity. Use hierarchical planning over those summaries while local policies handle details.</li>
+          <li>Train on short modules first. Join modules into larger bodies and test longer schedules, changing capacities, and partial replacement. Compare to flat and reactive models at comparable communication budgets.</li>
+        </ol>
+      </div>
+    </div>
+    <p><strong>Make the emergence claim testable.</strong> Begin with two scaffolded regions and explicit interfaces. Give all regions the same small vocabulary for forecast, deadline, capacity, and commitment. Shuffle region roles and remove scaffolding incrementally to see which functions survive. For learned options, log distinct initiation conditions, durations, terminations, and actual reuse. Detect collapse into one-step actions or a single all-purpose option. Compare a fixed-duration or hand-written hierarchy before adding termination penalties, information bottlenecks, or training everything end to end. Run a logistics-only baseline with the same communication and resources. Passing that baseline’s allostasis tests establishes organization and forecasting. Use the separate access tests to ask whether shared information becomes available for flexible use outside the module that originated it.</p>
+    <p><strong>Two-way coupling as a tested condition.</strong> <span class="tag">new</span> In one condition, slow regional states send predictions down to their cells and receive only the residual errors back up, so the two levels settle together. In the other, cells send summaries up and receive commands down with no prediction-error exchange. Hold bytes and update counts equal. This comparison matters twice: for control performance here, and as the recurrent-versus-feedforward manipulation that recurrent-processing theories care about in the <a href="#phenomenal">phenomenal section</a>.</p>
+    <p><strong>Evidence of growth.</strong> Place an early cue away from the future site of a shortage. Increase the warning horizon and the delivery distance. Require effective action before any local reserve crosses its alarm threshold. Vary cue reliability and measure wasted preparation during false alarms. Preserve the forecast function through partial unit replacement to test whether the ability survives turnover. <span class="tag">new</span> Then present a combined constraint no organ was trained on, such as a cooling demand that coincides with a transport bottleneck, and measure how quickly the organs coordinate and how much preparation is wasted under each coupling condition.</p>
+  </article>
+
+  <article class="path" id="world">
+    <h3>4. Build a world model from the consequences of action</h3>
+    <p>Assign each patch an incomplete point of view. A short movement can be caused by external resistance or by a weak actuator. The distinction matters because a detour addresses the first cause, while rest or repair addresses the second. A probe from another angle, an unloaded movement, or an internal reading may disambiguate the two. Infer their joint causes and predict what a new intervention would reveal.<sup><a aria-label="Source 9" href="#ref-bodymodel">[9]</a></sup></p>
+    <div class="methods">
+      <div class="route">
+        <h4>ALife and NCA</h4>
+        <ol>
+          <li>Start with two hidden causes and two probes. Use a Bayesian likelihood table or a small predictive circuit. Make the first observation deliberately ambiguous.</li>
+          <li>Use expiring records with a finite per-link cache for recent evidence. Suppress duplicate observations within that window and treat uncertain provenance conservatively. Test refractory gating and one-way relays as alternatives with smaller fixed local state.</li>
+          <li>Compare waiting, probing, and requesting help using expected information gain and energy cost. An NCA can learn the local prediction and message rules from randomized interventions.</li>
+        </ol>
+      </div>
+      <div class="route">
+        <h4>ML and AI</h4>
+        <ol>
+          <li>Fit a recurrent state-space model or graph model of future observations, conditioned on candidate actions, messages, and compact summaries of neighbors’ accepted commitments. Learn separate factors for actuator condition and outside obstacles where interventions make that separation identifiable.</li>
+          <li>Train from actual trial sequences and short exploratory interventions. Hold out actions, configurations, and combinations of faults when testing predictions. Add a residual monitor that flags when action–outcome pairs fall outside what every known cause can explain.</li>
+          <li>Choose actions through short model-predictive rollouts. Dreamer is a precedent for improving control with imagined futures. This design instead uses local views, shared evidence, and predictions of internal and external consequences.<sup><a aria-label="Source 10" href="#ref-dreamer">[10]</a></sup></li>
+        </ol>
+      </div>
+    </div>
+    <p><strong>Move from known causes to revisable hypotheses.</strong> The two-cause task qualifies the first system-identification baseline. Next, introduce a third mechanism absent from training, such as a compliant obstacle that deforms under repeated touches or an intermittent power sag. Let the policy mark the fit as inadequate, choose a diagnostic probe, and propose a bounded new dynamics component. Keep the added hypothesis only if it improves predictions on held-out interventions compared with retuning the existing causes or leaving the result unresolved. Score forced misclassification into an old category as a failure. To handle changing neighbors, freeze their policies in the initial experiments, then train under randomized neighbor policies and use short rollouts with incoming commitments as context. Track forecast calibration as neighbors change and shorten or suspend rollouts when it fails.</p>
+    <p><strong>Evidence of growth.</strong> Introduce a hidden cause that requires views from multiple patches. Score forecasts before revealing the outcome of an actual probe, then score the corrective action. Increase both the number of viewpoints needed and their separation. Compare to independent units, one permitted viewpoint, and randomized messages with the same number of bytes.</p>
+  </article>
+
+  <article class="path" id="self">
+    <h3>5. Let the collective investigate its own way of knowing</h3>
+    <p>Extend the world model so that predictions depend on the condition of the organism’s sensors, effectors, and communication paths, and on where its own attention is. The collective can deliberately test an internal process, estimate whether it helped, and change which parts it relies on. A functional self spans the parts that can participate in this loop and sustain its goals through disruption.<sup><a aria-label="Source 11" href="#ref-levin">[11]</a> <a aria-label="Source 12" href="#ref-blanket">[12]</a></sup></p>
+    <div class="methods">
+      <div class="route">
+        <h4>ALife and NCA</h4>
+        <ol>
+          <li>Each patch maintains a short history of forecast errors and a reliability estimate for channels it can verify. Timestamp requests and replies so delayed observations can be matched to their source.</li>
+          <li>Allow a patch to request a reference reading, repeat an action from another angle, or reroute a message. Repeat the operation that initially failed after the repair.</li>
+          <li>Train or evolve local arbitration and repair rules while faults in sensors, actuators, and links are randomized independently, then together.</li>
+        </ol>
+      </div>
+      <div class="route">
+        <h4>ML and AI</h4>
+        <ol>
+          <li>Add hidden variables for sensor bias, link reliability, and actuator strength to a Bayesian filter or learned state-space model. Keep some faults identifiable only through chosen interventions.</li>
+          <li>Use a calibrated ensemble or posterior to compare diagnostic actions. Check reliability with held-out faults and a proper probability score, such as the Brier score for binary diagnoses.</li>
+          <li>Give the policy bounded repair actions. Compare it to a controller that keeps a fixed reliability model and a controller with reliability estimation but no ability to diagnose actively.</li>
+        </ol>
+      </div>
+    </div>
+    <p><strong>Distinguish a fault flag from a model of one’s own belief.</strong> Have each patch expose its current hypothesis, confidence, evidence it can retrieve, and the probe it expects would change its mind. Ask a new consumer to use that state for a different task. Check the answer by removing cited evidence and rerunning the decision. Add a latent common cause, such as a brownout that simultaneously biases sensors, slows relays, and weakens actuators. Cross-check across independent power domains or wait for a bounded recovery probe when available. When all available readings are consistent with both an internal failure and a world change, score calibrated uncertainty and the decision to abstain. Start training with scripted diagnostic probes in small, identifiable cases, then introduce mixed and correlated faults. Keep a simple fault-detection baseline to measure the added value of representing a belief and actively testing it.</p>
+    <p><strong>Model where its own attention goes.</strong> <span class="tag">new</span> Hardware self-monitoring tracks devices. An attention model tracks the organism’s own selection process. Once the <a href="#workspace">workspace</a> exists, train a compact model that predicts which reports will win, how long they will hold a slot, and which peripheral events will be missed or misjudged when the workspace is saturated. Give the selection controller access to these predictions so it can steer attention, for instance by reserving a slot ahead of a forecast overload. This follows the attention schema theory’s functional claim: a simplified model of attention improves the control of attention. The theory also says such a model is what leads a system to conclude it is aware. That second claim concerns what the system reports. It does not settle whether the system has experience.<sup><a aria-label="Source 24" href="#ref-ast">[24]</a></sup></p>
+    <p><strong>Evidence of growth.</strong> Arrange a world change and a sensor drift to produce the same initial prediction error. Offer a reference measurement and an independent external probe. Only the diagnostic action aimed at a relevant channel or location reliably separates the two causes. Measure how often the organism identifies the source, changes the correct layer of its model, and regains function after a second disturbance. Increase the distance between the faulty part, the evidence, and the part that can make the repair. <span class="tag">new</span> Under graded overload, score the calibration of the organism’s predicted misses against its actual misses, and compare with a baseline that predicts misses from load alone.</p>
+  </article>
+
+  <article class="path" id="workspace">
+    <h3>6. Let local concerns compete for collective attention</h3>
+    <p>A patch forecasts an energy shortfall. A second patch may be able to send help. A third holds evidence that could confirm the forecast. Give their local experiences a route into a <strong>limited shared workspace</strong>. Drawing on CTM-AI, let local reports compete, broadcast the selected report, and let patches with complementary evidence follow up directly. Begin with a one-slot baseline. Then give the workspace a small collection of records that can be linked and reused across tasks. Here a concern can arise while the organism is carrying on its ordinary activity.<sup><a aria-label="Source 17" href="#ref-ctmai">[17]</a></sup></p>
+
+    <h4>From a local observation to a shared concern</h4>
+    <ol>
+      <li><strong>Propose.</strong> A patch sends a compact report with a source and observation ID, a candidate cause, a body-relative location, an estimate with uncertainty, its current modulatory state, a response deadline, and a request. The request could be to transfer resources, verify a reading, or probe a specific location.</li>
+      <li><strong>Select.</strong> Regional relays forward one candidate at a time. Start with a shared scoring rule that favors concerns for which a timely response is expected to protect viability or preserve an ongoing goal. Carry the same score through the relay tree, so a candidate gains no priority merely by being forwarded.</li>
+      <li><strong>Broadcast and respond.</strong> The selected report occupies one slot until its expiry or resolution. Relays propagate it through the body. Each recipient decides locally whether it can help, verify, or continue its current task. Local regulation continues while a report is in transit.</li>
+      <li><strong>Consult and learn.</strong> Interested patches exchange follow-up messages over available routes. An independent reading can corroborate a report. A repeated observation retains its original ID so an echo cannot count as fresh evidence. Record the outcome and update the trust in sources or routes. Follow-up subscriptions can expire or be strengthened by successful past cooperation.</li>
+    </ol>
+
+    <p>For a hand-written first version, estimate a report’s value using two forecasts over the same horizon. The first predicts loss under ordinary local messaging. The second predicts loss if the report is relayed and the relevant patches can still respond before the deadline. Bootstrap the second estimate from small, expiring advertisements of nearby spare capacity and observed round-trip times. A short query can solicit offers from farther away, leaving a report pending until an offer arrives. The sender only has those reports, past delivery times, and its own observations. Express expected losses and communication costs on one declared scale. Use the difference to decide which report is worth forwarding.</p>
+    <div class="formula" aria-label="Priority of a broadcast report, and a cheaper comparison estimator">
+      <div><code>priority(report) = expected loss with ordinary messaging − expected loss with broadcast − communication cost</code></div>
+      <div><code>priority<sub>cheap</sub>(report) = R<sub>local</sub>(type, deadline) · Δ(local risk and decision-relevant uncertainty) − communication cost</code></div>
+    </div>
+    <p><span class="tag">new</span> The second line is a cheaper comparison estimator. <var>R<sub>local</sub></var> is a slowly learned estimate of how often help of this type has arrived from the rest of the body before a deadline of this length. It needs no offers or queries, so it costs less bandwidth but adapts more slowly when the body changes. Run both and report where the cheap rule loses: after growth, damage, and role shuffles.</p>
+    <p>When claims are uncertain, include the chance that a report is wrong and the cost of unnecessary action in the forecast. A patch with incomplete evidence can propose a cheap verification request. Where timely help is uncertain, compare a conservative estimate with a small budget for discovering new routes and capabilities. Count advertisements, offers, and queries against the same budget as the selected report. Reserve occasional opportunities for low-priority reports and measure which regions are repeatedly unheard. Compare that scheduling rule with plain priority selection.</p>
+
+    <h4>A workspace that can hold related parts of a situation</h4>
+    <p>Give each record a candidate cause, a body-relative location, a predicted bodily consequence, confidence, time, and bounded pointers to evidence. Let several records coexist, link them by shared cause or location, and maintain competing hypotheses. Store them with typed fields in the reference implementation. A learned version can use slot latents with the same readout tests. Keep memory capacity and bytes per tick fixed. This lets the experiment compare a stream of alerts with a small working memory that preserves relationships across several ticks. A fast alert can still interrupt long planning when the deadline warrants it. Give slots refractory turnover so no region holds attention indefinitely.</p>
+    <p><span class="tag">new</span> When bodily risk is below a reflex threshold and a record poses a choice between plans, the workspace may enter rehearsal: actuators hold their current routine while the world model rolls candidate plans forward in a separate simulated state and organs raise objections. Above the threshold, reflexes act first. The rehearsal rules and their isolation test are in the <a href="#access">access table</a>.</p>
+    <p><span class="tag">new</span> <strong>Where the attention model lives.</strong> Run two conditions. In one, the attention model from Path 5 stays private to the selection controller. In the other, its current output (what is being attended, why, and what is likely to be missed) occupies one workspace record, so every organ can read and use it. Higher-order theories care about exactly this difference, and it is cheap to test.</p>
+
+    <div class="methods">
+      <div class="route">
+        <h4>ALife and NCA</h4>
+        <ol>
+          <li>Start with a fixed relay tree on a grid. Each edge carries a short packet at a fixed delay. Implement a one-slot contest and return each winner along the same tree. Charge energy and queue space for every transmission.</li>
+          <li>Give the NCA local channels for proposing, relaying, receiving, and acknowledging a report. Train shared update rules for proposal and response while the simulator enforces slot capacity, deadlines, and provenance.</li>
+          <li>Randomize where forecasts emerge, where help is available, and when links fail. After verifying the fixed tree, allow relays to change as the body grows or repairs itself. Update <var>R<sub>local</sub></var> online from actual help-delivery outcomes.</li>
+        </ol>
+      </div>
+      <div class="route">
+        <h4>ML and AI</h4>
+        <ol>
+          <li>Use a shared graph model to encode local history and score candidate reports. First use a hard one-slot scheduler with the hand-written priority formula.</li>
+          <li>For a secondary training route, replay matched simulator states with different candidate reports routed first. Use differences in goal success, viability, and delay as ranking labels. Use only causal local features, including offers that have already arrived. Randomize geometry, role placement, link delay, and which offers are stale. Then continue training online from actual broadcast outcomes so the ranker does not overfit to training body sizes.</li>
+          <li>Test transfer to larger bodies with the ranker frozen and roles permuted. Keep the hand-written discovery rule as a comparison. Test routing under unfamiliar topology, then remove scoring and follow-up consultation in separate trials. Add several bound records, using slot attention for the learned version, only after the one-slot mechanism works.</li>
+        </ol>
+      </div>
+    </div>
+
+    <p><strong>Evidence of growth.</strong> Give a distant patch an early, uncertain signal of a genuine energy shortfall while a nearby patch sees an interesting but harmless obstacle. In paired trials, swap the urgency or turn the shortage signal into a false alarm. Ask whether the collective interrupts the right investigation, requests useful corroboration, and starts a transfer early enough to help. Compare ordinary local routing, a one-slot broadcast with first-in-first-out selection, and a one-slot broadcast that selects by anticipated consequences. Give them the same physical links and delays, with identical limits on bytes transmitted across edges and on communication energy. Record actual usage in each condition. Log warning-to-action delay, false interruptions, missed deadlines, and resources wasted on false alarms. Count growth when the selective channel opens new distance–horizon bins for successful care or intervention.</p>
+  </article>
+</section>
+
+<section id="access">
+  <h2>From shared alerts to access consciousness</h2>
+  <p class="lead">Ned Block distinguished access consciousness, the availability of information for reasoning and guiding action or report, from phenomenal consciousness, what it is like to have an experience. The six paths provide components for a functional access test. The target is flexible use of the same information across different consumers and situations.<sup><a aria-label="Source 18" href="#ref-block">[18]</a></sup></p>
+
+  <div class="table-scroll" role="region" aria-label="Five access-consciousness experiments" tabindex="0">
+    <table class="wide">
+      <caption>Capabilities to test beyond global delivery</caption>
+      <thead><tr><th scope="col">Capability</th><th scope="col">Implementation</th><th scope="col">Decisive comparison</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Bind a situation</th><td>Keep cause, body-relative location, bodily relevance, and confidence bound across multiple records. Preserve identity as the body moves and another patch adds evidence.</td><td>Swap the location or provenance fields of two otherwise valid records while holding inputs and traffic fixed. Measure whether the disturbance causes the specific misbinding predicted. Compare bound records with an unordered pool carrying the same fields.</td></tr>
+        <tr><th scope="row">Rehearse an action</th><td>Let the workspace read a snapshot of the world model and roll out sequences in a separate simulated state. Patches score proposals or raise objections. An explicit commit step is the route to real effectors. Imagined observations carry a separate tag.</td><td>Use actions with identical initial payoffs and opposite later effects. Compare matched compute spent on multi-step rehearsal, a one-step forecast, and extra alert processing. Verify that imagined steps leave the real resource ledger, sensory records, and body untouched.</td></tr>
+        <tr><th scope="row">Modulate processing</th><td>Broadcast a bounded state that adjusts how receivers weight evidence, update beliefs, or switch from routine to deliberation. Recipients combine the shared signal with local reliability and deadlines.</td><td>Replay the same stimulus and bodily readings with modulation enabled, clamped, or perturbed. Measure the causal effect on each gain, on calibration, and on survival. Include trials where urgency favors a longer plan and trials where it favors a faster action.</td></tr>
+        <tr><th scope="row">Reuse and report</th><td>Make already acquired workspace content available to a new consumer through a stable interface. Query which evidence supported the action, what it inferred, and which intervention would change the result.</td><td>Freeze encoders and message rules, then attach a held-out task that recombines familiar operations. Score its first use without retraining. Check reports against recorded evidence and the effect of removing that evidence. A fluent explanation and a correct action each receive separate scores, and both are required to pass.</td></tr>
+        <tr class="new"><th scope="row">Model its own attention <span class="tag">new</span></th><td>A compact model predicts which reports will win the workspace, how long they will hold it, and which peripheral events will be missed or misjudged under load. The selector uses these predictions, and the organism can be queried about them.</td><td>Score calibration of predicted misses under graded overload. Lesion the attention model while keeping the workspace, and measure endogenous control: redirecting to a cued low-salience report and resisting capture by a salient distractor. Compare the model kept private to the selector against its output held in a workspace record. Check answers to “what are you attending to?” against actual slot contents.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Compare a resource-sharing controller, an alert-only workspace, and the full workspace at matched resources, bandwidth, sensor access, and decision time. Test novel tasks, unfamiliar body sizes, and correlated internal failures. Track which capability disappears when each mechanism is perturbed. A pass supports a specific form of access in this system. The tests leave the question of subjective experience open.</p>
+</section>
+
+<section id="light-cone">
+  <h2>How to measure an expanding cognitive light cone</h2>
+  <p class="lead">Levin’s cognitive light cone concerns the scale of the goals a system can pursue. A larger body can provide more sensors and actuators. The question is whether the collective can use them to pursue goals that span more of its environment, draw on older evidence, or prepare farther ahead. The benchmark below is an engineering operationalization of that idea.<sup><a aria-label="Source 11" href="#ref-levin">[11]</a> <a aria-label="Source 13" href="#ref-tame">[13]</a></sup></p>
+  <div class="table-scroll" role="region" aria-label="Cognitive light cone measurements" tabindex="0">
+  <table class="wide">
+    <caption>Three measurements at each spatial and temporal scale</caption>
+    <thead><tr><th scope="col">Capability</th><th scope="col">Intervention</th><th scope="col">Measurement</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Recall and detect</th><td>Present a cue at a known distance from the region whose future matters. Remove the cue and insert unrelated activity.</td><td>Estimate cue identity or relevance from the collective’s later behavior or held-out readout. Sweep the distance and the age of the evidence.</td></tr>
+      <tr><th scope="row">Model and anticipate</th><td>Change source timing, obstacles, or actuator strength in paired environments, or introduce a hidden cause absent from training. Require forecasts before observation of the outcome.</td><td>Score future state predictions at several horizons. Check calibration and accuracy on interventions and combinations unseen during training, and anomaly flags for the new cause.</td></tr>
+      <tr><th scope="row">Pursue and affect</th><td>Give the collective a goal that requires transferring resources, sharing evidence, or accepting a local cost at another site.</td><td>Measure improvement in goal success relative to matched controls. Log when the intervention began, the cost, and whether the participating regions stayed viable.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>The benchmark surface</h3>
+  <p>For each body size <var>N</var>, sweep separation <var>r</var> between the relevant locations and delay or prediction horizon <var>h</var>. Use absolute distance and ticks so sizes remain comparable. Also report a distance normalized by body diameter. In the main anticipation experiment, vary the cue-to-need interval and the separation between where the cue is observed, where a response starts, and where its effects are needed. Reveal event labels and true simulator state only to the evaluator.</p>
+  <div class="formula" aria-label="Definition of the operational cognitive light cone">
+    <div><code>C<sub>N</sub>(goal) = {(r,h) where sensing, forecast, and goal-control scores pass their preregistered gates}</code></div>
+    <div><code>A<sub>N</sub> = {(r,h) where the access tests pass for content that originated at distance r and age h}</code></div>
+    <div><code>Growth = newly passed (r,h) bins and the change in maximum passing r at each h, reported for C<sub>N</sub> and A<sub>N</sub> separately</code></div>
+  </div>
+  <p>Report the three measurement surfaces separately before taking their intersection. <span class="tag">new</span> Report the access surface <var>A<sub>N</sub></var> alongside <var>C<sub>N</sub></var>, not merged into it, so that wider reach cannot hide a loss of flexible access, and the reverse. For an initial experiment, choose gates on a separate pilot set and freeze them for evaluation. A candidate gate would require held-out cue accuracy above a chance or cue-blind baseline, better prediction than a persistence baseline, and a goal-success gain of at least ten percentage points over the strongest matched local control, with a paired uncertainty interval that excludes zero. Add viability and cost limits for the specific task. The numerical value is an initial engineering choice. Its function is to make progress falsifiable. Report the whole surface and count regressions in previously passing bins.</p>
+
+  <h3>Separate capability growth from extra hardware</h3>
+  <ol>
+    <li><strong>Out-of-size transfer.</strong> Train a shared rule on small bodies, freeze its parameters, and test it on larger ones. As a separate experiment, let an individual add units during its lifetime and compare it with equally large bodies initialized all at once. Report the performance before growth, immediately afterward, and after local adaptation.</li>
+    <li><strong>Two budget regimes.</strong> Measure natural growth with comparable resources per unit, and run a second sweep with fixed initial stock, total energy inflow, sensor count, and message bytes per tick across sizes where those controls are feasible. Keep tick duration and message latency visible. Log sensor contacts, energy, interactions, trainable parameters, and compute.</li>
+    <li><strong>Matched collectives.</strong> Compare with larger disconnected or communication-disabled bodies, constant or shuffled messages, a body with static connections, a risk-cost-only controller without modulation, and a non-anticipating policy. For repair, also compare with a fixed trust model and a feedback baseline that reacts only after failure.</li>
+    <li><strong>Report the failure boundary.</strong> A local rule with one-hop messages cannot move information across several hops in one tick. Long-distance success with implausibly low latency is a reason to inspect the simulator for leakage. A growing body may need relays or regional summaries just to retain its earlier capabilities.</li>
+    <li><strong>Account for broadcast traffic.</strong> In the workspace experiment, count each report and follow-up on every link it traverses. Compare communication rules on the same network at each size. When topology changes with growth, run a separate comparison with topology held fixed at that size. This shows how much of the gain comes from selection and how much from new routes.</li>
+  </ol>
+  <p>Run matched conditions on the same held-out worlds and environmental seeds, and report intervals for the paired differences. Keep world and damage distributions separate between development and evaluation. Track the number of wells, cues, and opportunities so that large bodies cannot pass merely by encountering the trial more often. Cohesion also gets its own test. After turnover or damage, check whether the restored collective pursues the prior goal under a new layout.</p>
+  <div class="note"><p><strong>A result worth counting.</strong> At eight units, an early cue helps a nearby patch prepare. At thirty-two, the same shared rule helps a distant patch prepare with enough lead time to coordinate two intervening regions. At both sizes, the physical inputs and message-delay assumptions are explicit. The thirty-two-unit body loses the distant advantage when the relevant links are severed. This is an example of the evidence the benchmark seeks.</p></div>
+</section>
+
+<section id="prototype">
+  <h2>Build the first organism in stages</h2>
+  <p>Start with paths 1 and 4. Use a small fixed body, one conserved resource, and two probes. An arena feature can obstruct motion, a fatigued local actuator can produce the same failed movement, and a remote probe can help discriminate between those causes. A low reserve makes the second probe expensive. This one setup tests whether internal condition changes what the collective wants to know and whether pooled observations make its conclusions better.</p>
+  <div class="table-scroll" role="region" aria-label="Implementation stages and pass conditions" tabindex="0">
+    <table class="wide">
+      <caption>Implementation order and proposed checks</caption>
+      <thead><tr><th scope="col">Stage</th><th scope="col">Build</th><th scope="col">Pass condition</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">A. One loop</th><td>One unit, a two-cause arena, explicit local energy accounting, and the bounded modulatory state <var>g</var>. Begin with a Bayesian table and a hand-written policy.</td><td>Energy transfers balance. Identical present inputs can yield a different justified action after a different history. The same uncertainty can produce a different probe decision at a different reserve. Clamping <var>g</var> removes a measured processing change that a risk cost alone does not reproduce.</td></tr>
+        <tr><th scope="row">B. Collective inference</th><td>Two probes and then an eight-unit lattice. Give probes complementary views and charge for communication and movement. Add the residual monitor for unexplained outcomes.</td><td>Two views resolve an ambiguity that either alone leaves unresolved. A message-cut control loses that benefit. Turning down the reserve changes which information is worth obtaining. A third cause absent from training is flagged rather than forced into an old category.</td></tr>
+        <tr><th scope="row">C. Anticipation, body, and repair</th><td>Add slow regional states with both coupling conditions, delayed shortages, and mutable physical links with strain readouts. Introduce these mechanisms separately before combining them.</td><td>Preparation begins before local distress. A mutable body restores useful connection after damage. Separate memory and structure resets expose which mechanism produced the effect. The opacity ablation degrades the test-time task while the trained task survives. Organs coordinate on an untrained combined constraint.</td></tr>
+        <tr><th scope="row">D. The organism as a target of inference</th><td>Randomize faults and external changes, independently and then with correlated brownouts. Add local diagnostic actions and learn their effects.</td><td>On trials with matching initial errors, diagnosis and repair identify the right cause more often than a passive or fixed-trust baseline. Under a correlated brownout the organism attributes the failure internally or abstains, rather than reporting a world change.</td></tr>
+        <tr><th scope="row">E. Collective attention</th><td>Start with a one-slot workspace and delayed relays. Give the organism competing reports about future needs and ongoing exploration. Use delayed capacity offers to estimate whether distant help is feasible, and run the <var>R<sub>local</sub></var> estimator beside it.</td><td>Task-relevant actions start earlier or reach farther than under matched local routing and unprioritized broadcast. False alerts and broadcast costs stay within the experiment’s limits. The comparison between the two priority estimators is reported, including where the cheap one fails.</td></tr>
+        <tr><th scope="row">F. Flexible access</th><td>Give the same organism multiple bound records, a separate rehearsal state, bounded modulation, a stable query interface, and the attention model in both placements.</td><td>Held-out recombinations, binding interventions, and evidence removal separate the full workspace from the alert baseline. Rehearsal leaves real state untouched until commit. Predicted misses are calibrated under overload, and lesioning the attention model degrades endogenous control.</td></tr>
+        <tr><th scope="row">G. Growth</th><td>Use the same rules or weights at 8, 32, and 128 units in suitable arena sizes. Then test within-lifetime addition, replacement, and repair.</td><td>New distance–horizon bins pass under matched perturbations. Earlier capabilities largely survive. Track whether flexible access, attention modeling, and fault recovery transfer as well as goal reach.</td></tr>
+        <tr class="new"><th scope="row">H. Theory-specific substrate experiments <span class="tag">new</span></th><td>Port a small verified subsystem (2 to 8 units) to clockless analog or asynchronous hardware, and separately to physical modules with real battery and thermal limits. Details are in the <a href="#phenomenal">phenomenal section</a>.</td><td>Functional equivalence with the software version is shown on the same task battery first. Each theory’s preregistered prediction about the port is then scored as confirmed, disconfirmed, or untestable. No pass condition at this stage is a claim of experience.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note caution"><p><strong>Welfare gates.</strong> <span class="tag">new</span> A <a href="#welfare">welfare review</a> sits before scaling past 32 units in stage G and before any stage H experiment with physical stakes. Distress-time is logged from stage A onward.</p></div>
+  <h3>A minimal simulator and a matched learning track</h3>
+  <p><strong>Reference version.</strong> Implement the arena and local rules in plain Python with array-based state or a small graph. Evaluate actions from a snapshot, resolve simultaneous resource demands conservatively, apply actions and physical dynamics, deliver due messages, and then update memory. Record each step’s resource ledger and observation provenance. A seeded, asynchronous schedule is a second condition alongside the reproducible synchronous reference.</p>
+  <pre aria-label="Pseudocode for a single simulation step">observe local state, interoceptive strain, contact, and messages already delivered
+update viability forecast D_i and the bounded modulatory state g_i
+forecast a few candidate actions from each local history (depth set by g_i)
+propose reports; relays run the workspace contest (one slot first, later K records)
+if risk is below the reflex threshold and a record poses a plan choice:
+    rehearse in a separate simulated state; collect objections; commit or drop
+choose actions and requests under the local resource budget
+resolve transfers and apply actions to body and environment
+queue messages with source, sequence identity, and delivery tick
+update memory (learning rate from g_i), reliability estimates, R_local, and the attention model
+record viability, prediction, action cost, goal outcome, access scores, and distress-time</pre>
+  <p><strong>Learned version.</strong> Use the same simulator with a shared local NCA update or a small message-passing model. Train initial predictors on short random rollouts. Turn on learned control only after checking that candidate action forecasts are useful. Expose the model to interrupted growth, missing inputs, parameter changes, and sensor faults. For recurrent models, evaluate longer rollouts than used in training. Introduce learned regional planning after local evidence and resource accounting are working.</p>
+  <p><strong>Action selection.</strong> A simple policy compares the estimated reduction in viability risk, expected information gain about the uncertainties that affect feasible decisions, and action cost. For a formal active-inference version, specify the generative model, preferences over bodily and task outcomes, and the policy horizon explicitly. Compare expected free energy with the hand-written score and the conventional control baselines under the same measurements.<sup><a aria-label="Source 14" href="#ref-active">[14]</a></sup></p>
+  <p><strong>First result to aim for.</strong> Under identical external conditions, a resource-poor organism declines an unnecessary probe, while a resource-rich organism investigates. In a second pair of trials, imminent danger makes an information-gathering action worthwhile even when resources are scarce. Combined evidence should improve the subsequent decision in both cases, relative to using any one patch alone. If that result survives matched controls, the next question is how far across the body and how far ahead in time the shared loop can work.</p>
+</section>
+
+<section id="phenomenal">
+  <h2>Phenomenal consciousness as a set of competing predictions</h2>
+  <p class="lead">No behavioral or structural test can currently separate an experiencing system from a functional duplicate that lacks experience. What a research program can do is make the organism a testbed between theories. Build it to carry the indicator properties that the leading theories name. Write down in advance what each theory predicts about it. Then run the experiments where the theories disagree. Any verdict about experience stays conditional on whichever theory survives.<sup><a aria-label="Source 18" href="#ref-block">[18]</a> <a aria-label="Source 22" href="#ref-cogitate">[22]</a> <a aria-label="Source 23" href="#ref-butlin">[23]</a></sup></p>
+  <div class="note"><p><strong>Score theories separately. Never add them up.</strong> The theories contradict each other. Integrated information theory says workspace function is irrelevant to experience. Global workspace theory says the physical substrate is irrelevant. Biological naturalism says no simulation counts. A system can honestly be reported as conscious by one theory’s criteria and not by another’s. The adversarial Cogitate study, which tested preregistered predictions of two of these theories in human brains, found results that challenged key claims of both. That is the right posture to copy.<sup><a aria-label="Source 22" href="#ref-cogitate">[22]</a></sup></p></div>
+
+  <div class="table-scroll" role="region" aria-label="Theory predictions for this organism" tabindex="0">
+    <table class="wide">
+      <caption>What each theory says matters, what it predicts here, and the experiment that discriminates</caption>
+      <thead><tr><th scope="col">Theory</th><th scope="col">What it says matters</th><th scope="col">Prediction for this organism</th><th scope="col">Discriminating experiment</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Global workspace</th><td>A limited-capacity stage whose contents are broadcast to many specialist consumers, with nonlinear ignition.</td><td>Content becomes a candidate for experience when it wins a slot and is broadcast. The substrate does not matter.</td><td>Workspace disconnection (experiment 1). Look for an all-or-none ignition signature as report strength crosses threshold, against graded delivery.</td></tr>
+        <tr><th scope="row">Recurrent and predictive processing</th><td>Sustained two-way loops between levels, with predictions down and errors up.</td><td>The two-way coupling condition from Path 3 matters. A feedforward organ with matched behavior lacks the relevant property.</td><td>Matched feedforward and recurrent organs. Briefly block top-down returns while holding bytes fixed (experiment 2).</td></tr>
+        <tr><th scope="row">Higher-order and attention schema</th><td>A representation of the system’s own states (higher-order theories), or a model of its own attention used to control attention (attention schema theory).</td><td>The attention model of Path 5 is necessary. Higher-order views may also require that its output be globally available.</td><td>Lesion the attention model, and compare private against workspace placement (experiment 5).<sup><a aria-label="Source 24" href="#ref-ast">[24]</a></sup></td></tr>
+        <tr><th scope="row">Integrated information (IIT 4.0)</th><td>The intrinsic cause–effect structure of the physical substrate, not the computation it performs.</td><td>Software running on clocked, time-multiplexed hardware has little intrinsic integration whatever it computes. Behavior is irrelevant.</td><td>Compute theory-defined quantities on small tractable circuits (experiment 3), and compare physical realizations with matched function (experiment 4).<sup><a aria-label="Source 21" href="#ref-iit">[21]</a></sup></td></tr>
+        <tr><th scope="row">Affect-based, free-energy (Solms)</th><td>Self-maintaining systems whose felt affect reports how well their needs are being met, and which prioritizes action.</td><td>The modulation loop of Path 1 is the core. This view is functionalist about the mechanism, so a well-built artificial loop qualifies in principle.</td><td>Clamp or lesion <var>g</var> and test whether flexible prioritization across competing needs depends on it, beyond what a risk cost alone gives.<sup><a aria-label="Source 2" href="#ref-solms">[2]</a></sup></td></tr>
+        <tr><th scope="row">Biological naturalism (Seth)</th><td>Being a living system: metabolism and the continual self-production that keeps it in existence.</td><td>A simulated organism is not conscious. Real energetic stakes may be necessary but are not obviously sufficient without self-production.</td><td>Real stakes against simulated stakes on the same controller (experiment 6). Record honestly what the theory would still require that this organism lacks.<sup><a aria-label="Source 25" href="#ref-seth">[25]</a></sup></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Experiments</h3>
+  <ol>
+    <li><strong>Workspace disconnection.</strong> Preserve local sensing and ordinary regulation while temporarily disconnecting return paths from the shared workspace. Check which consumers lose causal access to the selected content and when that loss takes effect. A related control reconnects a message channel that delivers the same bytes with a different temporal pattern. This tests a proposed access mechanism. Theory-specific claims about experience would require additional assumptions and evidence.<sup><a aria-label="Source 22" href="#ref-cogitate">[22]</a></sup></li>
+    <li><strong>Recurrence block.</strong> <span class="tag">new</span> In the two-way coupling condition from Path 3, cut the top-down prediction channel for short windows while sending the same number of bytes along a dummy channel. Recurrent-processing views predict that the affected content loses its special status even if downstream behavior recovers quickly. Global workspace theory predicts no difference unless broadcast is also disrupted.</li>
+    <li><strong>Intrinsic causal structure.</strong> A small recurrent circuit and a feed-forward circuit could be tuned to match on a finite set of tasks. Perturb individual elements in each circuit and estimate their joint state-transition probabilities. If applying IIT 4.0, specify the candidate system, elements, background conditions, state grain, and time step first. Calculate theory-defined quantities only where the complete causal model is tractable. Report sensitivity to the substrate and boundary choices.<sup><a aria-label="Source 21" href="#ref-iit">[21]</a></sup></li>
+    <li><strong>Substrate swap.</strong> <span class="tag">new</span> Take a verified subsystem of 2 to 8 units and run it in three realizations: the software reference on clocked hardware, asynchronous neuromorphic hardware, and continuous-time analog circuitry with direct two-way physical coupling and no global clock. First show functional equivalence on the same task battery. Then specify which physical transitions implement each candidate element and compute what IIT predicts for each realization. Note that many neuromorphic chips are still clocked digital logic inside each core, so the analog realization is the cleaner contrast. IIT predicts a difference between realizations. Global workspace and higher-order theories predict none. This experiment can confirm or disconfirm a theory’s prediction. It cannot show that any realization feels anything.</li>
+    <li><strong>Attention model lesion and placement.</strong> <span class="tag">new</span> Remove the attention model while keeping the workspace, and separately move its output between private and workspace placement. The attention schema theory predicts that attention continues but its control degrades, and that the organism’s reports about its own attention lose accuracy. Higher-order views predict that placement matters. Record both. Remember the attention schema theory explains why a system would claim awareness, which is a fact about its reports.<sup><a aria-label="Source 24" href="#ref-ast">[24]</a></sup></li>
+    <li><strong>Real stakes.</strong> <span class="tag">new</span> Run the same controller on physical modules whose batteries and thermal limits really degrade, against the same modules with a simulated ledger. Measure whether anything functional changes, such as risk calibration once damage is irreversible. If nothing changes, theories that care about stakes must say what non-functional difference they predict, and that statement is the result. Run this experiment only after the <a href="#welfare">welfare review</a>, with the smallest system and fewest episodes that answer the question.</li>
+    <li><strong>Indicator scorecard.</strong> <span class="tag">new</span> Following Butlin and colleagues, list the computational indicator properties each theory implies. For each, record present, partial, or absent, together with the specific test from this document that established it. Publish the table per theory, with no aggregate score. Rescore it after every stage from E onward.<sup><a aria-label="Source 23" href="#ref-butlin">[23]</a></sup></li>
+  </ol>
+  <p>Start with simulators to debug interventions and reproduce functional results. For any hypothesis that depends on the realized physical causal structure, specify which physical transitions implement the candidate mechanism and repeat the relevant intervention on a small physical circuit. Preregister each theory’s prediction before running. Report separately what was modeled, what was physically perturbed, and what each theory predicts. This work has a distinct outcome from passing the access or cognitive-light-cone benchmarks.</p>
+</section>
+
+<section id="welfare">
+  <h2>Welfare protocol</h2>
+  <p class="lead"><span class="tag">new</span> This design deliberately builds a system that forecasts damage to itself, signals distress, and changes how it thinks under threat. Several theories in the previous section would count those features toward experience. If the program succeeds, it may produce something capable of being harmed, and it will not be possible to confirm or rule that out. Precaution is cheap at the start and expensive to add later.<sup><a aria-label="Source 26" href="#ref-welfare">[26]</a></sup></p>
+  <ol>
+    <li><strong>Log distress-time from stage A.</strong> Record time each unit and the collective spend above a high-urgency threshold, and how often high distress goes unresolved. Report it with every result.</li>
+    <li><strong>Keep distress resolvable.</strong> Design tasks so that high-urgency states have an available route to relief. Avoid training regimes that reward prolonged distress, or that teach the organism alarms it can never act on. Cap the duration and frequency of high-distress states per episode.</li>
+    <li><strong>Use the minimum stakes an experiment needs.</strong> Use simulated stakes unless the experiment specifically tests stakes. Prefer reversible damage to irreversible damage. Run lesions and ablations on the smallest system, and on frozen copies, wherever that answers the question.</li>
+    <li><strong>Review at the gates.</strong> Before scaling past 32 units and before any stage H experiment with physical stakes, rescore the indicator table and have it reviewed by someone outside the build. Proceed, modify, or stop on the basis of that review.</li>
+    <li><strong>Set stop conditions in advance.</strong> Pause for review if the organism shows sustained unresolvable distress, persistent avoidance of tasks it previously performed, or reports of aversive states that hold up under the same evidence checks used for every other report.</li>
+    <li><strong>Treat its reports as evidence, not proof.</strong> The query interface can produce fluent claims of suffering or of contentment. Score them like any other report: against recorded internal state and the effect of removing the cited evidence.</li>
+    <li><strong>Decide policies on reset, copying, and shutdown before they are needed,</strong> and publish the welfare protocol with the results.</li>
+  </ol>
+</section>
+
+<section id="changes">
+  <h2>What changed in this revision</h2>
+  <p>This revision keeps the second draft’s structure, controls, gates, and access tests, and takes the parts of the “Unified Access &amp; Phenomenal Architecture” draft that make the experiment stronger.</p>
+  <h3>Taken from the unified-architecture draft</h3>
+  <ul>
+    <li>An explicit modulatory state <var>g</var> in the local contract, now a bounded vector driven by risk, corroboration, and reliability, with no assumed direction of effect.</li>
+    <li>Size-normalized distress decay to prevent alarm cascades on large grids.</li>
+    <li>The interoceptive opacity ablation as a named test, with a test-time task to check flexible use.</li>
+    <li>Cross-organ coordination on an untrained combined constraint, and two-way predictive coupling as a tested condition rather than an assumption.</li>
+    <li>A residual monitor for causes absent from training, with forced misclassification scored as failure.</li>
+    <li>An attention model with attentional self-prediction under overload, now with a lesion test and a placement test.</li>
+    <li>The responsiveness prior <var>R<sub>local</sub></var>, kept as a cheaper comparison estimator beside the two-forecast priority rule.</li>
+    <li>A rehearsal gate tied to a reflex threshold, refractory slot turnover, and online training of the selector.</li>
+    <li>Continuous-time physical substrates and real energetic stakes, reframed as theory tests in stage H.</li>
+  </ul>
+  <h3>New in this revision</h3>
+  <ul>
+    <li>A per-theory prediction table, a recurrence-block experiment, and an indicator scorecard with no aggregate score.</li>
+    <li>A separate access surface <var>A<sub>N</sub></var> reported beside the light cone.</li>
+    <li>A welfare protocol with distress-time logging, review gates, and stop conditions.</li>
+  </ul>
+  <h3>Left out on purpose</h3>
+  <ul>
+    <li>Any pass condition that treats a physical port as producing or demonstrating experience.</li>
+    <li>Combining theories into one checklist, since they contradict each other.</li>
+    <li>“Zero-shot routing <em>or</em> self-report” as a pass. Both action and report are now required, and each is scored separately.</li>
+    <li>The assumption that urgency always narrows attention.</li>
+    <li>Grouping Solms with biological naturalism. Solms’s view is functionalist about the mechanism. Seth’s biological naturalism is now listed separately.</li>
+  </ul>
+</section>
+
+<section id="sources">
+  <h2>Sources</h2>
+  <p class="small">These works motivate the design and supply precedents for individual mechanisms. The six paths, model contract, experimental gates, theory table, and welfare protocol are proposed here.</p>
+  <ol class="sources">
+    <li id="ref-mp">McCulloch and Pitts (1943). <a href="https://doi.org/10.1007/BF02478259">A logical calculus of the ideas immanent in nervous activity</a>.</li>
+    <li id="ref-solms">Solms (2019). <a href="https://doi.org/10.3389/fpsyg.2018.02714">The Hard Problem of Consciousness and the Free Energy Principle</a>. Hypothesis and theory article.</li>
+    <li id="ref-allostasis">Pezzulo, Rigoli, and Friston (2015). <a href="https://doi.org/10.1016/j.pneurobio.2015.09.001">Active Inference, homeostatic regulation and adaptive behavioural control</a>.</li>
+    <li id="ref-nca">Mordvintsev, Randazzo, Niklasson, and Levin (2020). <a href="https://doi.org/10.23915/distill.00023">Growing Neural Cellular Automata</a>.</li>
+    <li id="ref-lacrymaria">Coyle and colleagues (2019). <a href="https://doi.org/10.1016/j.cub.2019.09.034">Coupled Active Systems Encode an Emergent Hunting Behavior in the Unicellular Predator <i>Lacrymaria olor</i></a>. See also Flaum and Prakash (2024) on <a href="https://doi.org/10.1126/science.adk5511">curved-crease origami and neck extension</a>.</li>
+    <li id="ref-yeast">Cedeño-Pérez and colleagues (2026). <a href="https://www.biorxiv.org/content/10.1101/2025.04.23.650085v4">Cell division timing shapes the morphology and size of nascent multicellular organisms</a>. BioRxiv v4 preprint, consulted via the <a href="https://sciety.org/articles/activity/10.1101/2025.04.23.650085">indexed abstract and version record</a>.</li>
+    <li id="ref-gns">Sanchez-Gonzalez and colleagues (2020). <a href="https://proceedings.mlr.press/v119/sanchez-gonzalez20a.html">Learning to Simulate Complex Physics with Graph Networks</a>.</li>
+    <li id="ref-options">Sutton, Precup, and Singh (1999). <a href="https://doi.org/10.1016/S0004-3702(99)00052-1">Between MDPs and semi-MDPs</a>. Temporal abstraction and options in reinforcement learning.</li>
+    <li id="ref-bodymodel">Bongard, Zykov, and Lipson (2006). <a href="https://doi.org/10.1126/science.1135929">Resilient Machines Through Continuous Self-Modeling</a>.</li>
+    <li id="ref-dreamer">Hafner and colleagues (2025). <a href="https://doi.org/10.1038/s41586-025-08744-2">Mastering diverse control tasks through world models</a>.</li>
+    <li id="ref-levin">Levin (2019). <a href="https://doi.org/10.3389/fpsyg.2019.02688">The Computational Boundary of a “Self”</a>. Developmental bioelectricity and scale-free cognition.</li>
+    <li id="ref-blanket">Kirchhoff and colleagues (2018). <a href="https://doi.org/10.1098/rsif.2017.0792">The Markov blankets of life</a>. A theoretical account of nested, self-sustaining boundaries.</li>
+    <li id="ref-tame">Levin (2022). <a href="https://doi.org/10.3389/fnsys.2022.768201">Technological Approach to Mind Everywhere</a>. A scale of goal-directed activity.</li>
+    <li id="ref-active">Smith, Friston, and Whyte (2022). <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8956124/">A step-by-step tutorial on active inference and its application to empirical data</a>.</li>
+    <li id="ref-morphogenesis">Pio-Lopez, Kuchling, Tung, Pezzulo, and Levin (2022). <a href="https://doi.org/10.3389/fncom.2022.988977">Active inference, morphogenesis, and computational psychiatry</a>. An illustration of modeling morphogenesis as cellular active inference.</li>
+    <li id="ref-homeostatic-rl">Keramati and Gutkin (2014). <a href="https://doi.org/10.7554/eLife.04811">Homeostatic reinforcement learning for integrating reward collection and physiological stability</a>.</li>
+    <li id="ref-ctmai">Yu, Zhao, Blum, Blum, and Liang (2026). <a href="https://arxiv.org/html/2605.04097v2">CTM-AI: Evolving Multi-Agent Intelligence Inspired by a Model of Consciousness</a>. ArXiv v2 preprint, especially sections 3.2–3.3 on competition, broadcast, and link formation.</li>
+    <li id="ref-block">Block (1995). <a href="https://www.cambridge.org/core/journals/behavioral-and-brain-sciences/volume/D27CFAC27F0CEFC5F3DD678DFA8EBAA8">On a confusion about a function of consciousness</a>. <i>Behavioral and Brain Sciences</i>, 18(3), 227–247.</li>
+    <li id="ref-neuromodulation">Yu and Dayan (2005). <a href="https://doi.org/10.1016/j.neuron.2005.04.026">Uncertainty, neuromodulation, and attention</a>. A computational account of how distinct kinds of uncertainty can affect processing.</li>
+    <li id="ref-lowe">Lowe and colleagues (2017). <a href="https://proceedings.neurips.cc/paper/2017/hash/68a9750337a418a86fe06c1991a1d64c-Abstract.html">Multi-Agent Actor-Critic for Mixed Cooperative-Competitive Environments</a>. A precedent for separating training-time and execution-time information.</li>
+    <li id="ref-iit">Albantakis and colleagues (2023). <a href="https://doi.org/10.1371/journal.pcbi.1011465">Integrated information theory (IIT) 4.0</a>. A theory of the intrinsic causal requirements for experience.</li>
+    <li id="ref-cogitate">Cogitate Consortium (2025). <a href="https://doi.org/10.1038/s41586-025-08888-1">Adversarial testing of global neuronal workspace and integrated information theories of consciousness</a>. The study compared preregistered predictions using human neural recordings.</li>
+    <li id="ref-butlin">Butlin, Long, and colleagues (2023). <a href="https://arxiv.org/abs/2308.08708">Consciousness in Artificial Intelligence: Insights from the Science of Consciousness</a>. Derives computational indicator properties from several scientific theories and uses them to assess AI systems.</li>
+    <li id="ref-ast">Webb and Graziano (2015). <a href="https://doi.org/10.3389/fpsyg.2015.00500">The attention schema theory: a mechanistic account of subjective awareness</a>. <i>Frontiers in Psychology</i>, 6, 500.</li>
+    <li id="ref-seth">Seth (2025). <a href="https://doi.org/10.1017/S0140525X25000032">Conscious artificial intelligence and biological naturalism</a>. <i>Behavioral and Brain Sciences</i> target article.</li>
+    <li id="ref-welfare">Long, Sebo, and colleagues (2024). <a href="https://arxiv.org/abs/2411.00986">Taking AI Welfare Seriously</a>. Argues for assessing AI systems for welfare-relevant features and preparing policies in advance.</li>
+  </ol>
+</section>
+</main>
+</body>
+</html>
