@@ -6,6 +6,7 @@ import argparse
 from collections import Counter
 from dataclasses import asdict, dataclass, replace
 import json
+from random import Random
 from statistics import median
 
 import numpy as np
@@ -137,9 +138,14 @@ def train(
     *,
     allow_seed_expiry: bool,
     epochs: int,
+    explore: bool = False,
+    guard_retirement: bool = False,
 ) -> Adaptation:
     network = Network(network_size, seed_ring(network_size))
-    adaptation = Adaptation(network, upkeep, allow_seed_expiry)
+    adaptation = Adaptation(
+        network, upkeep, allow_seed_expiry, explore=explore,
+        guard_retirement=guard_retirement, exploration_rng=Random(seed + 7079),
+    )
     per_cause = max(32, network_size // len(CAUSES))
     for epoch in range(epochs):
         incidents = workload(network_size, per_cause, seed + epoch, shifted=False)
@@ -189,9 +195,14 @@ def diagnose(incident: Incident, delivery: Delivery, table: LikelihoodTable) -> 
 
 
 def evaluate(
-    size: int, links: set[Edge], incidents: list[Incident], *, failure: int | None
+    size: int,
+    links: set[Edge],
+    incidents: list[Incident],
+    *,
+    failure: int | None,
+    route_memory: bool = False,
 ) -> tuple[TrialSummary, Counter[int]]:
-    network = Network(size, links, failed=failure)
+    network = Network(size, links, failed=failure, use_route_memory=route_memory)
     table = learn_scripted()
     forwarded: Counter[int] = Counter()
     outcomes: Counter[int] = Counter()
@@ -262,26 +273,55 @@ def pareto(results: list[Result]) -> list[str]:
     return nondominated
 
 
-def experiment(size: int, seed: int, epochs: int, holdout_per_cause: int) -> list[Result]:
-    layouts: dict[str, tuple[set[Edge], Adaptation | None]] = {
-        "initial ring": (seed_ring(size), None),
-        "fixed two relays": (fixed_relays(size), None),
+@dataclass(frozen=True)
+class Layout:
+    links: set[Edge]
+    adaptation: Adaptation | None = None
+    memory_reference: str | None = None
+
+
+def build_layouts(size: int, seed: int, epochs: int, *, mutation_options: bool) -> dict[str, Layout]:
+    layouts = {
+        "initial ring": Layout(seed_ring(size)),
+        "fixed two relays": Layout(fixed_relays(size)),
     }
-    for rate in UPKEEP_RATES:
+    settings = (
+        ((0.20, False, False), (0.20, True, False), (0.20, False, True), (0.20, True, True))
+        if mutation_options else tuple((rate, False, False) for rate in UPKEEP_RATES)
+    )
+    for rate, explore, guard in settings:
         for expire_seed in (False, True):
             label = f"{rate:.2f} upkeep / {'expire seed' if expire_seed else 'keep seed'}"
-            trained = train(size, seed, rate, allow_seed_expiry=expire_seed, epochs=epochs)
+            if explore:
+                label += " / scout"
+            if guard:
+                label += " / guard"
+            trained = train(
+                size, seed, rate, allow_seed_expiry=expire_seed, epochs=epochs,
+                explore=explore, guard_retirement=guard,
+            )
             learned = trained.network.links
-            layouts[label] = (learned, trained)
-            layouts[f"{label} / random wiring"] = (randomized_links(size, learned, seed + 7919), None)
+            layouts[label] = Layout(learned, trained)
+            layouts[f"{label} / random wiring"] = Layout(randomized_links(size, learned, seed + 7919))
+            if mutation_options and not expire_seed and explore == guard:
+                layouts[f"{label} / memory"] = Layout(learned, trained, memory_reference=label)
+    return layouts
 
+
+def experiment(
+    size: int, seed: int, epochs: int, holdout_per_cause: int, *, mutation_options: bool = False
+) -> list[Result]:
+    layouts = build_layouts(size, seed, epochs, mutation_options=mutation_options)
     normal = workload(size, holdout_per_cause, seed + 10_000, shifted=False)
     shifted = workload(size, holdout_per_cause, seed + 20_000, shifted=True)
     calibration = workload(size, 16, seed + 30_000, shifted=True)
     busiest = {}
-    for label, (links, _) in layouts.items():
-        _, load = evaluate(size, links, calibration, failure=None)
-        degrees = [len(adjacent) for adjacent in Network(size, links).neighbors]
+    for label, layout in layouts.items():
+        if layout.memory_reference is not None:
+            busiest[label] = busiest[layout.memory_reference]
+            continue
+        _, load = evaluate(size, layout.links, calibration, failure=None)
+        degrees = [len(adjacent) for adjacent in Network(size, layout.links).neighbors]
         busiest[label] = max(range(size), key=lambda node: (load[node], degrees[node], -node))
 
     random_candidates = sorted(set(range(size)) - set(busiest.values()))
@@ -292,14 +332,17 @@ def experiment(size: int, seed: int, epochs: int, holdout_per_cause: int) -> lis
     if not matched:
         raise ValueError("No common fault trials. Increase the holdout size.")
     results = []
-    for label, (links, trained) in layouts.items():
+    for label, layout in layouts.items():
+        links = layout.links
+        trained = layout.adaptation
+        memory = layout.memory_reference is not None
         network = Network(size, links)
         # Compare the paired healthy and failed outcomes on the same surviving
         # endpoints; normal (pre-shift) results use their separate holdout.
-        normal_score, _ = evaluate(size, links, normal, failure=None)
-        shifted_score, _ = evaluate(size, links, matched, failure=None)
-        random_score, _ = evaluate(size, links, matched, failure=random_node)
-        relay_score, _ = evaluate(size, links, matched, failure=busiest[label])
+        normal_score, _ = evaluate(size, links, normal, failure=None, route_memory=memory)
+        shifted_score, _ = evaluate(size, links, matched, failure=None, route_memory=memory)
+        random_score, _ = evaluate(size, links, matched, failure=random_node, route_memory=memory)
+        relay_score, _ = evaluate(size, links, matched, failure=busiest[label], route_memory=memory)
         accounting = None if trained is None else {
             "training_hops": trained.training_traffic,
             "training_forward_cost": trained.training_cost,
@@ -310,6 +353,12 @@ def experiment(size: int, seed: int, epochs: int, holdout_per_cause: int) -> lis
             "seed_links_retired": trained.seed_links_retired,
             "shortcuts_built": trained.shortcuts_built,
             "shortcuts_retired": trained.shortcuts_retired,
+            "beacon_hops": trained.beacon_hops,
+            "beacon_cost": trained.beacon_cost,
+            "scout_trials": trained.scout_trials,
+            "audit_hops": trained.audit_hops,
+            "audit_cost": trained.audit_cost,
+            "retirements_deferred": trained.retirements_deferred,
         }
         results.append(Result(
             label, len(links), network.wire,
@@ -346,15 +395,23 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=20261208)
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--holdout-per-cause", type=int, default=128)
+    parser.add_argument(
+        "--mutation-options", action="store_true",
+        help="Compare scouting, guarded retirement, and fixed-topology route memory at 0.20 upkeep.",
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     if min(args.epochs, args.holdout_per_cause) < 1:
         parser.error("epochs and holdout size must be positive")
-    results = experiment(args.size, args.seed, args.epochs, args.holdout_per_cause)
+    results = experiment(
+        args.size, args.seed, args.epochs, args.holdout_per_cause,
+        mutation_options=args.mutation_options,
+    )
     if args.json:
         print(json.dumps({
             "size": args.size,
             "seed": args.seed,
+            "mutation_options": args.mutation_options,
             "results": [asdict(r) for r in results],
             "pareto": pareto(results),
         }))
