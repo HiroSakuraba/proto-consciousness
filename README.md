@@ -541,6 +541,50 @@ conditions and incurred a work-service tradeoff. The
 contain physical outcomes, message and memory costs, the final receiver log,
 and all ablations.
 
+#### Fixed-weight cellular memory, phase gating, and the workspace
+
+```bash
+python -m proto_consciousness.light_cone --size 512 --seeds 4 > unified-mechanisms-controlled.json
+python -m proto_consciousness.organism --size 512 --seeds 4 > organism-independent-controls.json
+```
+
+- The gene regulatory network (GRN) assay matches eight cue times, eight
+  shortages, elapsed training time, and washout between paired and unpaired
+  histories. The unpaired shortages occur in a separate block before or after
+  the cues. Three schedules vary the intervals between training windows. The
+  report records the retained GRN latch, preparation at natural reserves,
+  and preparation after a standardized reserve draw. A control replaces
+  the receiver's latch and effector with their unpaired values while
+  preserving the physical state.
+- The combined organism starts each arm from the same conditioned snapshot.
+  The slow planar drive changes the oscillator update. Measured local phase
+  governs transport and workspace entry. Independent interventions block
+  workspace entry or switch off extinction updating. Every recall arm settles
+  for 12 ticks. The extinction arms get equal unreinforced exposures and one
+  common recovery interval before recall. These are model interventions.
+- In the distance and horizon sweep, every arm uses the same priced vesicle
+  channel across the boundary. The receiver must open the warning before it
+  can trigger either the workspace or direct wave dissemination. The reports
+  include per-seed arrival, energy, distress, and unserved work. The wave and
+  workspace comparison uses the same contact rule and counts each recipient
+  once per burst. Relay activation uses the existing paid wake operation on
+  sleeping shortcuts.
+
+In the four matched 512-cell runs, consecutive pairings retained the GRN
+latch in all four seeds. Inserting even one idle window between pairings
+eliminated retention. The stored state drove preparation in four of four
+consecutive-pairing probes after the reserve draw. At natural reserves,
+no probes triggered preparation.
+
+The slow drive by itself preserved recall and allowed extinction. During
+the combined organism's recall test, distress fell from 49% to 0% with the
+slow drive. During the separate distance sweep, the slow-drive configuration
+passed zero of nine viability bins. With ordinary oscillator dynamics,
+direct wave dissemination and the workspace both passed four of nine.
+These are results for the reported layouts, timing, and four seeds.
+[Mechanism results](docs/experiments/unified-mechanisms-controlled-512.json.gz) ·
+[Organism results](docs/experiments/organism-independent-controls-512.json.gz)
+
 ## Layout
 
 | Module | Role |
