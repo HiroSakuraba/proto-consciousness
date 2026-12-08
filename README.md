@@ -126,6 +126,35 @@ worst-case fault accuracy, wrong calls, wire, and transmission cost. A cheap
 layout can be nondominated even with poor service. This experiment uses
 diagnostic routing and leaves the Stage G growth and welfare review separate.
 
+#### Link mutation options
+
+```bash
+python -m proto_consciousness.adaptive_study --mutation-options --size 512 --seed 20261208 --json
+```
+
+This suite holds the upkeep rate at 0.20. It compares the original rule,
+scouting, guarded retirement, and both together, with seed expiry enabled and
+disabled. Each learned graph still has a cost-matched random control.
+
+- **Scouting** samples a physically reachable peer without requiring a
+  successful route to them. A beacon and reply are charged even if the peer
+  declines the link. A successful scout opens an ordinary provisional link
+  subject to the same endpoint allowance and upkeep as other shortcuts.
+- **Guarded retirement** removes a quiet link only after an acknowledged test
+  report makes a short round trip over an alternative route. Each test uses
+  the topology left by the preceding retirement. An unproven removal waits.
+  The audit does not credit the link for ordinary diagnostic traffic.
+- **Route memory** uses only next hops confirmed by return acknowledgments.
+  Each node stores up to 16 destinations, and entries expire after 32
+  incidents without a refresh. For the route-memory comparison, the wiring
+  and relay-failure site are copied from the no-memory condition.
+
+Scouting, audits, and referral handshakes share a training allowance of two
+control hops per node per epoch, in addition to the already matched training
+incidents. The report records beacon and audit hop counts and distance costs.
+Comparison at the deadline continues to use the same diagnostic probe table,
+per-incident forwarding limits, and matched held-out incidents.
+
 ## Layout
 
 | Module | Role |

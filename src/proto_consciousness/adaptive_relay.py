@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from random import Random
 
 from .regional_relay import Edge
 from .two_organisms import Observation
@@ -13,6 +14,9 @@ FORWARD_BASE_COST = 8
 WIRE_ALLOWANCE = 64
 SHORTCUT_REPEATS = 2
 QUIET_EPOCHS = 2
+AUDIT_DEADLINE = 8
+ROUTE_MEMORY_SIZE = 16
+ROUTE_MEMORY_LIFETIME = 32
 
 
 def distance(size: int, first: int, second: int) -> int:
@@ -33,12 +37,16 @@ class Network:
     size: int
     links: set[Edge]
     failed: int | None = None
+    use_route_memory: bool = False
     neighbors: list[set[int]] = field(init=False)
     local_failures: dict[int, set[int]] = field(default_factory=dict, init=False)
+    remembered: list[dict[int, tuple[int, int]]] = field(init=False)
+    incident_clock: int = field(default=0, init=False)
 
     def __post_init__(self) -> None:
         self.links = set(self.links)
         self.neighbors = [set() for _ in range(self.size)]
+        self.remembered = [{} for _ in range(self.size)] if self.use_route_memory else []
         for left, right in self.links:
             self.neighbors[left].add(right)
             self.neighbors[right].add(left)
@@ -55,6 +63,24 @@ class Network:
 
     def distance(self, a: int, b: int) -> int:
         return distance(self.size, a, b)
+
+    def remember(self, node: int, destination: int, neighbor: int) -> None:
+        if self.use_route_memory:
+            routes = self.remembered[node]
+            routes.pop(destination, None)
+            routes[destination] = neighbor, self.incident_clock + ROUTE_MEMORY_LIFETIME
+            if len(routes) > ROUTE_MEMORY_SIZE:
+                del routes[next(iter(routes))]
+
+    def recall(self, node: int, destination: int) -> int | None:
+        entry = self.remembered[node].get(destination) if self.use_route_memory else None
+        if entry is None:
+            return None
+        neighbor, expires = entry
+        if expires <= self.incident_clock:
+            del self.remembered[node][destination]
+            return None
+        return neighbor
 
     def wire_at(self, node: int) -> int:
         return sum(self.distance(node, other) for other in self.neighbors[node])
@@ -110,8 +136,10 @@ def route_incident(
     deadline: int,
     hop_budget: int,
     cost_budget: int,
+    excluded_link: Edge | None = None,
 ) -> Delivery:
     """Route using local neighbors. An unanswered send exposes the failed neighbor."""
+    network.incident_clock += 1
     result = Delivery()
     waiting = []
     for obs in observations:
@@ -154,13 +182,19 @@ def route_incident(
                 continue
 
             candidates = network.neighbors[current] - journey.visited - unavailable
+            if excluded_link is not None and current in excluded_link:
+                candidates.difference_update(excluded_link)
             backtracking = not candidates
             if backtracking:
                 if len(journey.path) == 1:
                     continue
                 target = journey.path[-2]
             else:
-                target = min(candidates, key=lambda node: (destination_distances[node], node))
+                remembered = network.recall(current, destination)
+                target = (
+                    remembered if remembered in candidates
+                    else min(candidates, key=lambda node: (destination_distances[node], node))
+                )
             kind = "failures" if target == network.failed else "backtracks" if backtracking else "forwards"
             if not charge(current, target, kind):
                 pending.append(journey)
@@ -192,6 +226,7 @@ def route_incident(
         for ack in acknowledgments[:ready_to_ack]:
             source, target = ack.path[ack.index], ack.path[ack.index - 1]
             if charge(source, target, "acknowledgments"):
+                network.remember(target, ack.path[-1], source)
                 ack.index -= 1
             if ack.index == 0:
                 result.acknowledged.append(ack.path)
@@ -206,6 +241,9 @@ class Adaptation:
     network: Network
     upkeep: float
     allow_seed_expiry: bool
+    explore: bool = False
+    guard_retirement: bool = False
+    exploration_rng: Random = field(default_factory=lambda: Random(0), repr=False)
     quiet: Counter[Edge] = field(default_factory=Counter)
     training_traffic: int = 0
     handshake_hops: int = 0
@@ -216,6 +254,50 @@ class Adaptation:
     seed_links_retired: int = 0
     shortcuts_built: int = 0
     shortcuts_retired: int = 0
+    beacon_hops: int = 0
+    beacon_cost: int = 0
+    scout_trials: int = 0
+    audit_hops: int = 0
+    audit_cost: int = 0
+    retirements_deferred: int = 0
+
+    def _audit(self, link: Edge, hop_budget: int) -> Delivery:
+        source, target = link
+        # An idle link earns no traffic credit from its own retirement audit.
+        return route_incident(
+            self.network, target, (Observation(-1, source, "watch", "shortfall"),),
+            deadline=AUDIT_DEADLINE, hop_budget=hop_budget,
+            cost_budget=hop_budget * (FORWARD_BASE_COST + self.network.size // 2),
+            excluded_link=link,
+        )
+
+    def _install(self, source: int, target: int) -> None:
+        self.network.add(source, target)
+        self.shortcuts_built += 1
+        self.built_wire += self.network.distance(source, target)
+
+    def _scout(self, epoch: int, hop_budget: int) -> int:
+        """Pay for a bounded beacon and reply without a successful route history."""
+        spent = 0
+        for index in range(max(1, self.network.size // 8)):
+            if spent + 2 > hop_budget:
+                break
+            source = (8 * index + epoch) % self.network.size
+            reach = min(self.network.size // 2, WIRE_ALLOWANCE - self.network.wire_at(source))
+            if reach < 2:
+                continue
+            length = self.exploration_rng.randint(2, reach)
+            sign = self.exploration_rng.choice((-1, 1))
+            target = (source + sign * length) % self.network.size
+            if target in self.network.neighbors[source]:
+                continue
+            spent += 2
+            self.beacon_hops += 2
+            self.beacon_cost += 2 * (FORWARD_BASE_COST + length)
+            if self.network.wire_at(target) + length <= WIRE_ALLOWANCE:
+                self._install(source, target)
+                self.scout_trials += 1
+        return spent
 
     def update(self, deliveries: list[Delivery], epoch: int) -> None:
         seeds = seed_ring(self.network.size)
@@ -233,6 +315,8 @@ class Adaptation:
                 }
             )
         self.maintenance_cost += self.upkeep * self.network.wire
+        remaining = 2 * self.network.size
+        audit_allowance = self.network.size
         for link in sorted(self.network.links):
             is_seed = link in seeds
             if is_seed and not self.allow_seed_expiry:
@@ -240,6 +324,20 @@ class Adaptation:
             threshold = self.upkeep * self.network.distance(*link)
             self.quiet[link] = self.quiet[link] + 1 if used[link] < threshold else 0
             if self.quiet[link] >= QUIET_EPOCHS:
+                if self.guard_retirement:
+                    allowance = min(remaining, audit_allowance, 2 * AUDIT_DEADLINE)
+                    if allowance < 4:
+                        self.retirements_deferred += 1
+                        continue
+                    attempt = self._audit(link, allowance)
+                    spent = attempt.traffic.hops
+                    self.audit_hops += spent
+                    self.audit_cost += attempt.traffic.cost
+                    remaining -= spent
+                    audit_allowance -= spent
+                    if not attempt.acknowledged:
+                        self.retirements_deferred += 1
+                        continue
                 self.network.remove(*link)
                 del self.quiet[link]
                 if is_seed:
@@ -253,7 +351,8 @@ class Adaptation:
             if count >= SHORTCUT_REPEATS and count > self.upkeep * length:
                 offers.setdefault(source, []).append((count - self.upkeep * length, via, target))
         # Rotate speaking order. An endpoint considers only its referrals and budget.
-        remaining = 2 * self.network.size
+        if self.explore:
+            remaining -= self._scout(epoch, remaining)
         for offset in range(self.network.size):
             source = (offset + epoch) % self.network.size
             for _, via, target in sorted(offers.get(source, []), key=lambda p: (-p[0], p[2], p[1])):
@@ -273,7 +372,5 @@ class Adaptation:
                     self.network.distance(source, via) + self.network.distance(via, target)
                 )
                 if self.network.wire_at(target) + length <= WIRE_ALLOWANCE:
-                    self.network.add(source, target)
-                    self.shortcuts_built += 1
-                    self.built_wire += length
+                    self._install(source, target)
                 break
