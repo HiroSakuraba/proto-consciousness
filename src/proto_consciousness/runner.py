@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from .checks import all_results, distress_log
+from .checks import all_results as stage_ab_results, distress_log
 from .future import STAGES
+from .stage_c import all_results as stage_c_results
 
 
 def render() -> tuple[str, bool]:
-    results = all_results()
+    results = stage_ab_results() + stage_c_results()
     distress = distress_log()
     lines = [
-        "Proto-consciousness reference simulator — stage A and B pass conditions",
+        "Proto-consciousness reference simulator — stage A, B, and C pass conditions",
         "seed=0 for the scripted episodes; the two-view sampler uses seed 0 and n=200",
         "",
         f"{'Stage':<6} {'Result':<6} Condition",

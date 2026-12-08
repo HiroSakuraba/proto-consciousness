@@ -73,7 +73,8 @@ def test_workspace_hook_is_empty_and_later_stages_are_not_implemented():
     assert status["A"] == "implemented"
     assert status["B"] == "implemented"
     assert status["H"] == "documentation_only"
-    for stage in "CDEFG":
+    assert status["C"] == "implemented"
+    for stage in "DEFG":
         assert status[stage] == "deferred"
 
 
@@ -88,6 +89,9 @@ def test_runner_lists_every_pass_condition():
         "message cut",
         "which information",
         "third cause",
+        "before local distress",
+        "opacity ablation",
+        "untrained combined constraint",
         "Welfare log",
         "H. Theory-specific",
     ):
