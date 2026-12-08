@@ -75,11 +75,11 @@ def diagnostic_episode(incident: Incident, network: Network, model: np.ndarray, 
     if arm.physiology is not None:
         arguments = dict(site=incident.site, witness=incident.witness, physiology=arm.physiology)
         if arm.packets:
-            body = VesicleTissue(network, region(incident.site), incident.declining, **arguments,
+            body = VesicleTissue(network, region(incident.site, network.size), incident.declining, **arguments,
                                  channel=VesicleChannel(incident.seed), carried_energy=arm.payload_energy,
                                  intake=arm.intake)
         else:
-            body = Tissue(network, region(incident.site), incident.declining, **arguments)
+            body = Tissue(network, region(incident.site, network.size), incident.declining, **arguments)
         if arm.physiology.steer:
             model = np.concatenate((model, STEER_MODEL))
     trial = run_trial(incident, network, model, clamp=arm.clamp_trend, body=body,
@@ -153,6 +153,8 @@ class WarningPackets:
     energy: float = 0.0
     accept: bool = True
     intake: IntakeRule | None = None
+    rule: VesicleRule = VesicleRule()
+    starting_sender_reserve: float | None = None
 
 
 PACKET_WARNING_ARMS = {
@@ -182,17 +184,20 @@ METABOLIC_WARNING_ARMS = {
 def warning_episode(
     case: WarningCase, network: Network, *, send_cue: bool, clamp_boundary: bool,
     turnover: bool, allow_preparation: bool = True, packets: WarningPackets | None = None,
-    site_production_rate: float | None = None,
+    site_production_rate: float | None = None, trace_transport: bool = False,
 ) -> WarningResult:
-    patch = region(case.site)
+    size = network.size
+    patch = region(case.site, size)
     # Keep the local allocation fixed if the outside cue source changes.
     physiology = METABOLIC_PHYSIOLOGY if site_production_rate is not None else Physiology()
-    arguments = dict(site=case.site, witness=(case.site + SIZE // 2) % SIZE,
+    arguments = dict(site=case.site, witness=(case.site + size // 2) % size,
                      turnover=case.replacements if turnover else (), physiology=physiology)
+    if packets is not None and packets.starting_sender_reserve is not None:
+        arguments["starting_donor"] = (case.source, packets.starting_sender_reserve)
     if packets is None:
         body = Tissue(network, patch, False, **arguments)
     else:
-        body = VesicleTissue(network, patch, False, **arguments, channel=VesicleChannel(case.seed),
+        body = VesicleTissue(network, patch, False, **arguments, channel=VesicleChannel(case.seed, packets.rule),
                              permit_intake=packets.accept, intake=packets.intake)
     if site_production_rate is not None:
         body.production_rate[case.site] = site_production_rate
@@ -206,7 +211,7 @@ def warning_episode(
             delivered = received is not None and received.signal is not None
     elif send_cue and (packets is None or packets.signal):
         def inside_links_only(left: int, right: int) -> bool:
-            return region(left) == region(right)
+            return region(left, size) == region(right, size)
 
         delivered = body.send(
             case.source, case.site, "watch", "shortfall", case.lead - 1, training=False,
@@ -219,6 +224,13 @@ def warning_episode(
         body.advance()
 
     energy_before_load = body.channel.delivered_energy if isinstance(body, VesicleTissue) else 0.0
+    transport = {}
+    if trace_transport and isinstance(body, VesicleTissue):
+        transport = {
+            "packets_encountered_before_load": body.channel.accepted + body.channel.rejected,
+            "packets_expired_before_load": body.channel.expired,
+            "packets_accepted_before_load": body.channel.accepted,
+        }
     site_production = body.site_energy_produced if physiology.metabolism is not None else None
     before = body.node_reserves[case.site]
     unserved = body.apply_load(case.site, SHOCK) if case.true_warning else 0.0
@@ -228,10 +240,11 @@ def warning_episode(
         body.advance(conserving=not avoided)
     crossings = {
         (left, right) for delivery in body.deliveries for path in delivery.paths
-        for left, right in zip(path, path[1:]) if region(left) != region(right)
+        for left, right in zip(path, path[1:]) if region(left, size) != region(right, size)
     }
     packet_metrics = body.channel.statistics() if isinstance(body, VesicleTissue) else None
     if packet_metrics is not None:
+        packet_metrics.update(transport)
         packet_metrics["packet_energy_before_load"] = energy_before_load
         if body.intake is not None:
             packet_metrics.update(body.intake_statistics())
@@ -244,21 +257,29 @@ def warning_episode(
     )
 
 
-def warning_cases(seed: int, per_cell: int, gateway: int) -> list[WarningCase]:
+def warning_cases(
+    seed: int, per_cell: int, gateway: int, *, size: int = SIZE,
+    distances: tuple[int, ...] = DISTANCES, leads: tuple[int, ...] = LEADS,
+) -> list[WarningCase]:
     rng = Random(seed + 21001)
     result = []
-    for span in DISTANCES:
+    half = size // 2
+    for span in distances:
         matches = [
-            (source, site) for source in range(16) for site in range(16, SIZE)
-            if distance(SIZE, source, site) == span and gateway not in (source, site)
+            (source, site) for source in range(half)
+            for site in sorted({(source - span) % size, (source + span) % size})
+            if site >= half and gateway not in (source, site)
         ]
-        for lead in LEADS:
+        if not matches or not 1 <= span <= half:
+            raise ValueError(f"No cross-region warning endpoints at distance {span} in {size} nodes")
+        for lead in leads:
             for index in range(per_cell):
                 source, site = rng.choice(matches)
-                outside = [node for node in range(16) if node not in (source, gateway)]
-                inside = [node for node in range(16, SIZE) if node not in (site, gateway)]
+                outside = [node for node in range(half) if node not in (source, gateway)]
+                inside = [node for node in range(half, size) if node not in (site, gateway)]
                 replacements = tuple(rng.sample(outside, 4) + rng.sample(inside, 4))
-                packet_seed = seed * 10000 + span * 100 + lead * 10 + index
+                packet_seed = (seed * 10000 + span * 100 + lead * 10 + index if size == SIZE
+                               else seed * 100000000 + span * 100000 + lead * 1000 + index)
                 result.append(WarningCase(source, site, lead, span, index % 4 != 0, replacements, packet_seed))
     return result
 
