@@ -49,6 +49,22 @@ without incident-ID checking. It shows correct diagnoses, wrong diagnoses,
 abstentions, and how often both observers get the answer right. Use
 `--seed` and `--cases-per-cause` to vary the sample.
 
+### Three-organism relay
+
+```bash
+python -m proto_consciousness.three_organisms
+```
+
+This experiment moves one of the pair's four probes to a third organism at the
+far end of a chain. It reuses the original readings to compare the direct pair
+with the chain after one and two hops. Cutting a link tests whether either end
+can still benefit from the other's observations. Replaying reports measures
+the cost of duplicates while preserving their original observation IDs. A
+separate condition gives the third organism one fresh reading under the same
+probe model. The output reports accuracy, wrong diagnoses, abstentions, and
+observation transmissions per incident. Communication is counted as traffic
+in this experiment, which uses the Stage D diagnostic model.
+
 ## Layout
 
 | Module | Role |
