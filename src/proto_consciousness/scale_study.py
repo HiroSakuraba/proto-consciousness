@@ -20,6 +20,7 @@ from .vesicles import IntakeRule, VesicleRule
 
 DISTANCES = (4, 8, 12, 32, 64, 128)
 LEADS = (8, 12, 24, 48)
+SUPPORTED_SIZES = (SIZE, 512, 1024)
 LONG_LIVED = replace(FORECAST_PACKETS, rule=VesicleRule(ttl=64))
 WARNING_ARMS = {
     "wired": (False, None, METABOLISM.rate),
@@ -144,8 +145,8 @@ def summarize_size(records: list[dict], size: int) -> dict:
 
 
 def experiment(sizes: tuple[int, ...], seeds: int, epochs: int, pairs: int, per_cell: int, jobs: int = 1) -> dict:
-    if not sizes or any(size not in (SIZE, 512) for size in sizes):
-        raise ValueError("Use the 32-node control or the 512-node stress configuration")
+    if not sizes or any(size not in SUPPORTED_SIZES for size in sizes):
+        raise ValueError("Use the 32-node control or a 512- or 1024-node stress configuration")
     if min(seeds, epochs, pairs, jobs) < 1 or per_cell < 4:
         raise ValueError("Use positive counts and at least four warning cases per distance and lead")
     records: dict[int, list[dict]] = {size: [] for size in sizes}
@@ -171,7 +172,7 @@ def experiment(sizes: tuple[int, ...], seeds: int, epochs: int, pairs: int, per_
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--size", type=int, choices=(SIZE, 512), default=512)
+    parser.add_argument("--size", type=int, choices=SUPPORTED_SIZES, default=512)
     parser.add_argument("--with-32-control", action="store_true")
     parser.add_argument("--seeds", type=int, default=4)
     parser.add_argument("--epochs", type=int, default=6)
@@ -179,7 +180,7 @@ def main() -> None:
     parser.add_argument("--cue-cases", type=int, default=8)
     parser.add_argument("--jobs", type=int, default=1)
     args = parser.parse_args()
-    sizes = (SIZE, 512) if args.with_32_control else (args.size,)
+    sizes = tuple(dict.fromkeys((SIZE, args.size))) if args.with_32_control else (args.size,)
     result = experiment(sizes, args.seeds, args.epochs, args.pairs, args.cue_cases, args.jobs)
     print(json.dumps(result, indent=2))
 
