@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import ClassVar
 
 from .adaptive_relay import edge, seed_ring
@@ -26,10 +27,26 @@ PREPARED_INFLOW = 0.19
 
 
 @dataclass(frozen=True)
+class Metabolism:
+    """A bounded conversion from local fuel to usable reserve per cell."""
+
+    fuel_per_cell: float = 1.2
+    rate: float = 0.20
+    efficiency: float = 0.80
+
+    def __post_init__(self) -> None:
+        if any(not isfinite(value) or value < 0 for value in (self.fuel_per_cell, self.rate)):
+            raise ValueError("Metabolic fuel and rate must be finite and nonnegative")
+        if not 0 < self.efficiency <= 1:
+            raise ValueError("Metabolic efficiency must be positive and at most one")
+
+
+@dataclass(frozen=True)
 class Physiology:
     share: bool = True
     sleep: bool = True
     steer: bool = True
+    metabolism: Metabolism | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +72,10 @@ class Tissue(Body):
     inflow_local: list[float] = field(init=False)
     baseline_contacts: list[list[int]] = field(init=False)
     current_forecast: list[float] = field(init=False)
+    metabolic_fuel: list[float] = field(init=False)
+    production_rate: list[float] = field(init=False)
+    energy_produced: float = field(default=0.0, init=False)
+    site_energy_produced: float = field(default=0.0, init=False)
     pending: list[PendingGift] = field(default_factory=list, init=False)
     prepared: set[int] = field(default_factory=set, init=False)
     observation_until: dict[int, int] = field(default_factory=dict, init=False)
@@ -78,6 +99,11 @@ class Tissue(Body):
         self.node_reserves = [INITIAL_RESERVE / REGION_SIZE] * SIZE
         self._redistribute_starting_energy()
         self.inflow_local = [2.3 / REGION_SIZE] * SIZE
+        metabolism = self.physiology.metabolism
+        fuel = min(metabolism.fuel_per_cell, self.source / SIZE) if metabolism is not None else 0.0
+        self.metabolic_fuel = [fuel] * SIZE
+        self.production_rate = [metabolism.rate if metabolism is not None else 0.0] * SIZE
+        self.source -= fuel * SIZE
         self.baseline_contacts = [[] for _ in range(SIZE)]
         for a, b in sorted(self.scaffold):
             if region(a) == region(b):
@@ -99,7 +125,7 @@ class Tissue(Body):
                 self.current_forecast[node] += (0.18 - 2.3) / REGION_SIZE
         if self.network.failed is not None:
             self._take_offline(self.network.failed)
-        self.sensed_trend = self.current_forecast[self.site]
+        self.sensed_trend = self.current_forecast[self.site] + self.expected_production(self.site, 1)
         self._summarize_reserves()
 
     def _redistribute_starting_energy(self) -> None:
@@ -114,8 +140,9 @@ class Tissue(Body):
                 self.node_reserves[node] = assigned.get(node, reserve)
 
     def _take_offline(self, node: int) -> None:
-        self.dissipated += self.node_reserves[node]
+        self.dissipated += self.node_reserves[node] + self.metabolic_fuel[node]
         self.node_reserves[node] = 0.0
+        self.metabolic_fuel[node] = 0.0
 
     def replace_nodes(self, nodes: tuple[int, ...]) -> None:
         """Reset a subset to a neutral state, charging fresh reserves to the source."""
@@ -127,6 +154,10 @@ class Tissue(Body):
             refill = min(self.source, INITIAL_RESERVE / REGION_SIZE)
             self.source -= refill
             self.node_reserves[node] = refill
+            if self.physiology.metabolism is not None:
+                fuel = min(self.source, self.physiology.metabolism.fuel_per_cell)
+                self.source -= fuel
+                self.metabolic_fuel[node] = fuel
         for link in tuple(self.awake_until):
             if any(node in link for node in nodes):
                 self.awake_until.pop(link)
@@ -222,8 +253,29 @@ class Tissue(Body):
             self.advance(conserving=True)
         return False
 
+    def expected_production(self, node: int, ticks: int) -> float:
+        metabolism = self.physiology.metabolism
+        if metabolism is None:
+            return 0.0
+        return min(self.metabolic_fuel[node], max(0, ticks) * self.production_rate[node]) * metabolism.efficiency
+
+    def project_reserve(self, node: int, ticks: int) -> float:
+        reserve = self.node_reserves[node] + self.current_forecast[node] * ticks
+        return min(NODE_CAP, reserve + self.expected_production(node, ticks))
+
+    def _produce(self, node: int, metabolism: Metabolism) -> None:
+        room = max(0.0, NODE_CAP - self.node_reserves[node]) / metabolism.efficiency
+        spent = min(self.metabolic_fuel[node], self.production_rate[node], room)
+        produced = spent * metabolism.efficiency
+        self.metabolic_fuel[node] -= spent
+        self.node_reserves[node] += produced
+        self.dissipated += spent - produced
+        self.energy_produced += produced
+        if node == self.site:
+            self.site_energy_produced += produced
+
     def prepare(self, node: int, predicted_load: float, lead: int) -> bool:
-        unassisted = self.node_reserves[node] + self.current_forecast[node] * lead - predicted_load
+        unassisted = self.project_reserve(node, lead) - predicted_load
         if lead <= 0 or unassisted >= NODE_ALARM or not self.pay_at(node, PREPARE_COST):
             return False
         self.prepared.add(node)
@@ -297,12 +349,16 @@ class Tissue(Body):
         self.reserves[0] = sum(self.node_reserves[:REGION_SIZE])
         self.reserves[1] = sum(self.node_reserves[REGION_SIZE:])
 
+    def _settle_medium(self) -> None:
+        pass
+
     def advance(self, *, conserving: bool = False) -> None:
         self.tick += 1
         self._receive_gifts()
         if self.tick == 2 and self.turnover:
             self.replace_nodes(self.turnover)
         upkeep = self._upkeep_now()
+        metabolism = self.physiology.metabolism
         for node, charge in enumerate(upkeep):
             if node == self.network.failed:
                 continue
@@ -321,7 +377,10 @@ class Tissue(Body):
             self.node_reserves[node] += intake
             self.source -= intake
             self.current_forecast[node] = self.node_reserves[node] - before - (BASAL - basal)
-        self.sensed_trend = self.current_forecast[self.site]
+            if metabolism is not None:
+                self._produce(node, metabolism)
+        self.sensed_trend = self.current_forecast[self.site] + self.expected_production(self.site, 1)
+        self._settle_medium()
         self._request_gifts()
         self._summarize_reserves()
         self.lowest = min(self.lowest, *self.reserves)
@@ -334,6 +393,11 @@ class Tissue(Body):
         self.site_distress += int(self.node_reserves[self.site] < NODE_ALARM)
 
     @property
+    def energy_in_transit(self) -> float:
+        return sum(g.energy for g in self.pending)
+
+    @property
     def energy_error(self) -> float:
-        accounted = sum(self.node_reserves) + self.source + self.dissipated + sum(g.energy for g in self.pending)
+        accounted = (sum(self.node_reserves) + sum(self.metabolic_fuel) + self.source
+                     + self.dissipated + self.energy_in_transit)
         return abs(accounted - (2 * INITIAL_RESERVE + 160.0))

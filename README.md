@@ -257,6 +257,74 @@ paired true and sham cases.
 The [local-tissue results](docs/experiments/ramstead-local-tissue-results.json.gz)
 include the per-seed summaries and the distance-by-lead-time results.
 
+#### Vesicle-inspired packets between unlinked bodies
+
+```bash
+python -m proto_consciousness.tissue_study --vesicles --seeds 20 --pairs 96 --epochs 8 --cue-cases 12 > ramstead-vesicle-results.json
+```
+
+The optional channel lets two bodies exchange a small envelope through the
+shared medium without a wire between the endpoints. An envelope can hold a
+typed signal, existing reserve energy, or both. A body can release one every
+three ticks. The sender pays shell cost and escrows the cargo. Distance adds
+delay and lowers encounter probability. The recipient can refuse uptake or pay
+to unpack the envelope. In-flight cargo stays in the energy ledger. Loss,
+expiry, refusal, and unusable cargo dissipate it. A warning is sent once when
+the cue appears. A remote diagnosis needs two releases for request and reply.
+The default packet lives for nine ticks. Packing costs 0.10 energy plus 0.012
+per distance unit, and uptake costs 0.12. Up to 80% of the cargo enters the
+recipient's reserve, subject to capacity. The model aims an envelope at a
+particular recipient and samples an encounter from an exponential distance
+curve. It uses an abstract medium without tracking individual particles.
+
+The suite repeats the established diagnosis and shortage cases and adds
+otherwise matched bodies with every interbody link removed. Isolated controls
+have the channel disabled, carry a message alone, carry usable energy alone,
+carry both, or refuse uptake. The isolated local-probe control can diagnose
+using its own sensors without spending time on unreachable requests.
+
+The medium is represented by a distance-dependent encounter and structured
+uptake, with parameters chosen for the simulator. Colombo et al. (2025) found
+that crowding and interception could constrain vesicle dispersal in their
+systems. Hirosawa et al. (2025) distinguished binding from internalization,
+and Liu et al. (2025) reported selective uptake in their tested cell cultures.
+Ripoll et al. (2026) review recipient interactions and cargo fate. The
+resource balance is a simulator abstraction for usable cargo.
+[Dispersal](https://doi.org/10.1002/jev2.70169) ·
+[Internalization](https://doi.org/10.1038/s41467-025-57617-9) ·
+[Selective uptake](https://doi.org/10.1002/jex2.70088) ·
+[2026 review](https://doi.org/10.1038/s41580-025-00922-4)
+
+#### Local production and supply-aware uptake
+
+```bash
+python -m proto_consciousness.tissue_study --metabolism --seeds 20 --pairs 96 --epochs 8 --cue-cases 12 > ramstead-metabolism-results.json
+```
+
+Each cell can hold a separate fuel store and convert some of it into usable
+reserve each tick. The default cell starts with 1.2 units of fuel, converts at
+most 0.20 units per tick, and stores 80% of that input as usable energy. The
+initial fuel is paid out of the existing environmental budget. Unconverted
+fuel and conversion loss are included in the energy accounting. Production
+slows when the reserve approaches its capacity and stops when fuel runs out.
+
+The recipient projects its reserve from its present store, estimated net
+inflow and upkeep, local conversion rate, and remaining fuel. For an energy
+offer it compares that projection against a four-tick reserve target. A
+warning announces a prospective load and its deadline. The recipient asks
+whether it can absorb the load on its own and keep its reserve above the
+alarm floor. It can refuse the entire parcel without paying the unpacking
+cost. Ordinary diagnostic messages without cargo or a load notice can still
+be opened if the recipient can pay for uptake.
+
+The rerun keeps the same 32-node layouts, diagnostic incidents, warning/sham
+pairs, distances, and lead times. It compares the previous uptake policy,
+current-store-only refusal, and forecast-based refusal under matched local
+production. Further arms remove the packet channel, remove production, or
+change only the recipient's production rate while preserving its starting
+stores and the sender's physiology. The output counts sufficient-supply
+refusals separately from late arrivals and insufficient unpacking funds.
+
 ## Layout
 
 | Module | Role |
