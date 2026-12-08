@@ -196,6 +196,9 @@ evidence acquisition and repair under a reserve constraint. Testing whether
 regions maintain their own boundaries requires local transfer, activation,
 and repair rules and separate boundary interventions.
 
+The [pooled-body results](docs/experiments/ramstead-32-results.json.gz) include
+the per-seed summaries and all diagnostic conditions from that run.
+
 #### Local tissue and advance-warning experiment
 
 ```bash
@@ -250,6 +253,9 @@ no-cue sites always served the imposed load but ended below the floor, while
 some warned sites could not serve the whole load. With the boundary clamped,
 the recipient's pre-load reserve matched the no-cue control in all 2,160
 paired true and sham cases.
+
+The [local-tissue results](docs/experiments/ramstead-local-tissue-results.json.gz)
+include the per-seed summaries and the distance-by-lead-time results.
 
 ## Layout
 
