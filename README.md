@@ -34,6 +34,21 @@ python -m proto_consciousness
 the pass-condition table. Episodes are deterministic given their seeds.
 Requires Python 3.11+ and NumPy.
 
+### Two-organism evidence sharing
+
+Run the paired diagnostic experiment after installing the package.
+
+```bash
+python -m proto_consciousness.two_organisms
+```
+
+Two observers diagnose the same simulated incident with separate beliefs and
+complementary probes. Every condition replays the same readings. The report
+compares isolation, on-time and late delivery, and unrelated reports with or
+without incident-ID checking. It shows correct diagnoses, wrong diagnoses,
+abstentions, and how often both observers get the answer right. Use
+`--seed` and `--cases-per-cause` to vary the sample.
+
 ## Layout
 
 | Module | Role |
