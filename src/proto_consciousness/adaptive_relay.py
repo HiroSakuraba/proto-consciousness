@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from random import Random
 
@@ -137,8 +138,16 @@ def route_incident(
     hop_budget: int,
     cost_budget: int,
     excluded_link: Edge | None = None,
+    authorize_hop: Callable[[int, int], bool] | None = None,
+    advance_tick: Callable[[], None] | None = None,
+    acknowledge: bool = True,
 ) -> Delivery:
-    """Route using local neighbors. An unanswered send exposes the failed neighbor."""
+    """Route using local neighbors. An unanswered send exposes the failed neighbor.
+
+    A coupled simulator can advance its clock once per routing tick and
+    authorize a hop against the sender's physical budget. It can disable
+    transport acknowledgments when it supplies its own request and reply.
+    """
     network.incident_clock += 1
     result = Delivery()
     waiting = []
@@ -150,9 +159,11 @@ def route_incident(
             waiting.append(Journey(obs, [obs.origin], {obs.origin}))
     acknowledgments: list[Acknowledgment] = []
     destination_distances = [network.distance(node, destination) for node in range(network.size)]
-    for tick in range(1, deadline + ACK_WINDOW + 1):
+    for tick in range(1, deadline + (ACK_WINDOW if acknowledge else 0) + 1):
         if not waiting and not acknowledgments:
             break
+        if advance_tick is not None:
+            advance_tick()
         used: set[Edge] = set()
 
         def charge(source: int, target: int, kind: str) -> bool:
@@ -160,6 +171,8 @@ def route_incident(
             cost = FORWARD_BASE_COST + network.distance(source, target)
             traffic = result.traffic
             if direction in used or traffic.hops >= hop_budget or traffic.cost + cost > cost_budget:
+                return False
+            if authorize_hop is not None and not authorize_hop(source, cost):
                 return False
             used.add(direction)
             traffic.cost += cost
@@ -215,7 +228,8 @@ def route_incident(
                 journey.path.append(target)
                 if target == destination:
                     result.observations.append(journey.observation)
-                    acknowledgments.append(Acknowledgment(tuple(journey.path), len(journey.path) - 1))
+                    if acknowledge:
+                        acknowledgments.append(Acknowledgment(tuple(journey.path), len(journey.path) - 1))
                     if journey.first_failure is not None:
                         result.repair_ticks.append(tick - journey.first_failure)
                 else:

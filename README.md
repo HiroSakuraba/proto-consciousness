@@ -155,6 +155,47 @@ incidents. The report records beacon and audit hop counts and distance costs.
 Comparison at the deadline continues to use the same diagnostic probe table,
 per-incident forwarding limits, and matched held-out incidents.
 
+### Two-region embodied inference
+
+```bash
+python -m proto_consciousness.embodied_study --seeds 20 --pairs 96 --epochs 8 > ramstead-32-results.json
+```
+
+Thirty-two nodes share two regional energy reserves. Every incident starts with
+the same failed movement. An obstruction, weak actuator, or failed drive link
+can cause it. The controller can test the actuator, ping the drive link, or
+send a paid request for an external reading. The report needs a paid return
+route as well. Probes and maintenance draw from the reserves that pay for the
+repair. A matching repair must restore motion by tick 16. Both reserves are
+tracked through tick 20. An unrecovered trial contributes 21 to the reported
+mean recovery time.
+
+Training uses scripted fault injections with known causes, paid probes, and
+the adaptive routing rule. Calibration only learns from delivered readings.
+Scouting and link development have the separate training allowance described
+above. The held-out suite moves demand to the other region and repeats it with
+the same heavily used training relay removed in every layout. Each incident is
+paired at the same current reserve and with the same probe draws, with higher
+or lower energy inflow. Link upkeep also affects the sensed trend. Controls
+reset links to the seed ring, randomize
+the mature wires at exactly matched length and link count, reset the learned
+likelihoods to a weak prior, clamp the forecast's trend, combine both resets,
+or halve mature link upkeep. A distant read comes from the other region at a
+ring distance of at least eight sites.
+
+In the 20-seed run, after shifting demand, the mature body obtained 49.3% of
+distant readings and the seed ring obtained 0%. The wire-matched random body
+obtained 50.9%. Correct diagnoses were 73.7%, 69.4%, and 72.7%, respectively.
+The seed ring with weak likelihoods reached 74.6% correct while obtaining 0.8%
+of distant readings. This workload admits effective local diagnosis. The
+mature body spent 5.70 ticks per trial below the affected region's reserve
+alarm. Halving the same links' upkeep reduced this to 2.43 ticks.
+
+The regions and known causes are scaffolded. This benchmark measures paid
+evidence acquisition and repair under a reserve constraint. Testing whether
+regions maintain their own boundaries requires local transfer, activation,
+and repair rules and separate boundary interventions.
+
 ## Layout
 
 | Module | Role |
