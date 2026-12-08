@@ -1,6 +1,6 @@
 # Proto-consciousness reference simulator
 
-A Python reference implementation of stages A and B from Benjamin Schulz,
+A Python reference implementation of stages A–C from Benjamin Schulz,
 *Proto-consciousness, revised (Revision 3)*. The design document is
 [docs/proto-consciousness-rev3.html](docs/proto-consciousness-rev3.html).
 
@@ -15,8 +15,10 @@ g = (channel weights w, plasticity η, planning depth H, policy temperature τ)
 Stage A is one unit in a two-cause arena (an obstruction and a fatigued
 actuator produce the same failed movement). Stage B is two complementary
 probes on an 8-unit lattice, with communication cost and a residual monitor
-for a cause the table was not given. Stages C–G have interfaces only. Stage H
-and the welfare review are documentation.
+for a cause the table was not given. Stage C adds delayed shortages, slow
+regional states under both coupling rules, and mutable links, each runnable
+on its own before the combined episode. Stages D–G have interfaces only.
+Stage H and the welfare review are documentation.
 
 ## Run
 
@@ -42,6 +44,7 @@ Requires Python 3.11+ and NumPy.
 | `messages.py`, `routing.py` | Delayed messages, 2×4 lattice, column cut |
 | `simulator.py` | Synchronous reference tick, plus a seeded async schedule |
 | `checks.py` | The stage A and B episodes |
+| `stage_c.py` | Delayed shortages, both couplings, mutable links, the combined constraint |
 | `future.py` | Stage list, untrained learning track, empty workspace, light-cone and access stubs |
 
 One synchronous tick:
@@ -64,7 +67,7 @@ A gift can be spent onward in the same tick. The synchronous schedule cannot.
 | --- | --- |
 | A. One loop | Implemented. One unit, two-cause arena, energy and heat ledger, bounded `g`, Bayesian table, hand-written policy. |
 | B. Collective inference | Implemented. Complementary weak probes, precise remote probe, 8-unit lattice, hop cost, residual monitor. |
-| C. Anticipation, body, and repair | Deferred. Slow regional states, both coupling conditions, mutable links, opacity ablation. |
+| C. Anticipation, body, and repair | Implemented. Delayed shortages, both couplings at equal bytes, mutable links with strain readouts, opacity ablation, combined cooling-plus-bottleneck. |
 | D. Organism as a target of inference | Deferred. Randomized faults, correlated brownouts, diagnostic actions. |
 | E. Collective attention | Deferred. The tick already calls an empty one-slot workspace. |
 | F. Flexible access | Deferred. Binding, rehearsal, report, attention model. |
@@ -101,10 +104,15 @@ These are reference choices for this pass, not claims about consciousness.
 - **Message cut.** The cut is every edge between column 1 and column 2 of the 2×4 lattice. That disconnects the actor (cell 0) from the window (cell 3). Forwarding does not search for a way around.
 - **Risk-cost control.** The utility already includes breach. The extra control adds a penalty on the immediate energy margin and holds `g` at its resting value. It does not lengthen the rollout. A separate trial sets only planning depth to 3, with every other component at rest, so the motor switch can be attributed to depth.
 - **Body held fixed for the motor comparison.** The heat exposure runs free, clamped, and risk-cost units on the same rest policy, so `E` and `T` match while `g` diverges. The later move-versus-rest choice uses those `g` vectors on one shared body (`E=30`, `T=40`) and one shared trap cue three steps out.
+- **Stage C alarms.** A reserve is in local distress below 14. Heat is in local distress at 55 or above, and comfortable at 50 or below. A delayed shortage starts at energy 26, drains 18, and is met by a gift of 12. The gift and the cue each move one hop per tick. A shipment dispatched on the cue tick is on site at the start of tick `hops`, before a shortage scheduled for that same tick. Horizons shorter than `hops` fail. That is the reported failure boundary.
+- **Stage C couplings.** Both modes send one quantized word up and one down per slow step, at the same bit width (4 bits in the calibration, 2 bits for the combined command). Two-way quantizes the residual over [-8, 8] and adds it to the prediction. Feedforward replaces the prediction with the raw value quantized over [0, 80]. The forecast is stored on the organ; replacing a cell clears only that cell's copy.
+- **Stage C body.** Four training loads raise the gap edge from conductance 0.2 to 1.0. The route is open when conductance is at least 0.8 and latency is 1 hop. A memory reset clears the controller label and leaves the edge. A structure reset restores the baseline edge and leaves the label. Strain at or above 0.8 selects a repair. The opacity ablation zeros the strain channel. Delivery reads conductance, so it still runs. The test-time task is which of three conducting edges is fatigued, and that has no other cue.
+- **Stage C combined constraint.** Base heat 40, spike +30, each coolant unit cancels 8, and comfort needs 4 units on site before tick 6. The main link carries 1 unit at a time and takes 2 ticks, so it lands 2 units before the spike. The shunt carries a single packet of up to 6 and also takes 2 ticks, but it starts closed. Solo cooler and solo hauler never open it. A static body cannot. With no alternate edge, neither coupling can clear the spike. The feedforward command quantizes the need of 4 onto [0, 15] at 2 bits and sends 5. Two-way sends 4. Feedback-after-failure wastes the failed 1-unit haul, then opens the shunt.
 
 ## What the pass table is
 
-The runner's rows are the stage A and B pass conditions from the design's
-implementation table. A row passes only when the measured numbers meet the
-gates in `checks.py`. The tests assert those numbers directly. Distress-time
-is printed under the table and is not one of those gates.
+The runner's rows are the stage A, B, and C pass conditions from the design's
+implementation table, plus the stage C coupling check that the two regional
+rules are actually distinct. A row passes only when the measured numbers meet
+the gates in `checks.py` and `stage_c.py`. The tests assert those numbers
+directly. Distress-time is printed under the table and is not one of those gates.
