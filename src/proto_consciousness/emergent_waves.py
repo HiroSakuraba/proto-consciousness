@@ -45,6 +45,7 @@ PHASE_LAG = 0.22
 URGENCY_FREQ_GAIN = 0.35
 GATE_COS_THRESHOLD = 0.15
 WAVE_HOP_COST = 0.008
+MIN_FORWARD_PHASE = 0.10
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ class WaveTissue(ValenceTissue):
     wave_seed: int = 0
     coupling_k: float = COUPLING_K
     anesthesia_strength: float = 0.0
+    min_forward_phase: float | None = None
     theta: np.ndarray = field(init=False)
     omega: np.ndarray = field(init=False)
     anesthesia_phase: float = field(default=0.0, init=False)
@@ -81,6 +83,8 @@ class WaveTissue(ValenceTissue):
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        if self.min_forward_phase is not None and not 0.0 <= self.min_forward_phase < pi / 2:
+            raise ValueError("Minimum forward phase must lie in [0, pi/2)")
         n = self.network.size
         rng = np.random.default_rng(self.wave_seed)
         self.theta = rng.uniform(0.0, 2.0 * pi, size=n)
@@ -172,6 +176,10 @@ class WaveTissue(ValenceTissue):
             for nbr in self.baseline_contacts[node]:
                 if nbr == self.network.failed or nbr in receivers or not gate[nbr]:
                     continue
+                if self.min_forward_phase is not None:
+                    phase_drop = (self.theta[node] - self.theta[nbr]) % (2.0 * pi)
+                    if not self.min_forward_phase < phase_drop < pi / 2:
+                        continue
                 if self.pay_at(node, WAVE_HOP_COST):
                     receivers.add(nbr)
                     next_bursts[wave, nbr] = replace(burst, due=burst.due + 1, ttl=burst.ttl - 1)

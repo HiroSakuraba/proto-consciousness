@@ -37,6 +37,7 @@ from .contract import (
     W_CONTACT,
     W_INTERO,
     W_MESSAGE,
+    planning_depth,
 )
 from .front_study import (
     ANNOUNCED_LOAD,
@@ -63,13 +64,14 @@ from .vesicles import IntakeRule, VesicleChannel
 DEFAULT_STRESS_COUPLING = 0.45
 VALENCE_PREPARE_THRESHOLD = 0.22
 VALENCE_DONOR_RELIEF = 0.25
+INLET_URGENCY = 0.55
 
 
 def _local_urgency(reserves: np.ndarray, stressed_mask: np.ndarray) -> np.ndarray:
     """Map reserve margin and active inlet drop to a bounded urgency D in [0, 1]."""
     margin = (reserves - NODE_ALARM) / max(NODE_ALARM, 1e-6)
     reserve_u = 1.0 / (1.0 + np.exp(4.0 * margin))
-    inlet_u = np.where(stressed_mask, 0.55, 0.0)
+    inlet_u = np.where(stressed_mask, INLET_URGENCY, 0.0)
     return np.clip(reserve_u + inlet_u, 0.0, 1.0)
 
 
@@ -79,6 +81,9 @@ class ValenceTissue(SheetTissue):
 
     stress_coupling: float = DEFAULT_STRESS_COUPLING
     valence_modulation: bool = True
+    raise_gift_targets: bool = True
+    forecast_preparation: bool = True
+    guard_gift_transfers: bool = True
     d_local: np.ndarray = field(init=False)
     d_eff: np.ndarray = field(init=False)
     d_prev: np.ndarray = field(init=False)
@@ -158,7 +163,7 @@ class ValenceTissue(SheetTissue):
 
     def gift_goal(self, node: int) -> float:
         base = super().gift_goal(node)
-        if not self.valence_modulation:
+        if not self.valence_modulation or not self.raise_gift_targets:
             return base
         # Shared urgency raises reserve target before the front hits this cell.
         urgency_boost = 0.85 * float(self.d_eff[node])
@@ -180,6 +185,9 @@ class ValenceTissue(SheetTissue):
             if requested < 0.10:
                 continue
             recip_d = float(self.d_eff[recipient])
+            # A raised target alone is a request for energy. A paid
+            # preparation can waive the usual reserve advantage.
+            allow_small_reserve_gap = recipient in self.prepared if self.guard_gift_transfers else goal > 1.25
             for donor in contacts:
                 donor_d = float(self.d_eff[donor])
                 # Donors sharing urgency tolerate a slightly lower personal cushion
@@ -188,7 +196,7 @@ class ValenceTissue(SheetTissue):
                     NODE_ALARM + 0.05,
                     DONOR_FLOOR - VALENCE_DONOR_RELIEF * max(donor_d, recip_d),
                 )
-                if snapshot[donor] <= snapshot[recipient] + 0.15 and goal <= 1.25:
+                if snapshot[donor] <= snapshot[recipient] + 0.15 and not allow_small_reserve_gap:
                     continue
                 room = available[donor] - floor - GIFT_COST
                 amount = min(requested, room, MAX_GIFT)
@@ -216,9 +224,17 @@ class ValenceTissue(SheetTissue):
                     and self.g[node, H_PLAN] > G_REST[H_PLAN] + 0.10
                     and self.node_reserves[node] >= NODE_ALARM + PREPARE_COST + 0.15
                 ):
-                    if self.pay_at(node, PREPARE_COST):
-                        self.prepared.add(node)
-                        self.valence_preparations += 1
+                    if self.forecast_preparation:
+                        # Convert the excess over local urgency into a bounded
+                        # estimate of the incoming front's additional load.
+                        exposure = (self.d_eff[node] - self.d_local[node]) / (self.stress_coupling * INLET_URGENCY)
+                        load = ANNOUNCED_LOAD * min(1.0, max(0.0, exposure))
+                        prepared = self.prepare(node, load, planning_depth(self.g[node]))
+                    else:
+                        prepared = self.pay_at(node, PREPARE_COST)
+                        if prepared:
+                            self.prepared.add(node)
+                    self.valence_preparations += int(prepared)
         super().advance(conserving=conserving)
 
     def apply_covert_precision(self, patch: int, weight_boost: float, eta_boost: float) -> None:
