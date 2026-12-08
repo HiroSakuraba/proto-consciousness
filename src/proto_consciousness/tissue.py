@@ -297,6 +297,9 @@ class Tissue(Body):
         self.reserves[0] = sum(self.node_reserves[:REGION_SIZE])
         self.reserves[1] = sum(self.node_reserves[REGION_SIZE:])
 
+    def _settle_medium(self) -> None:
+        pass
+
     def advance(self, *, conserving: bool = False) -> None:
         self.tick += 1
         self._receive_gifts()
@@ -322,6 +325,7 @@ class Tissue(Body):
             self.source -= intake
             self.current_forecast[node] = self.node_reserves[node] - before - (BASAL - basal)
         self.sensed_trend = self.current_forecast[self.site]
+        self._settle_medium()
         self._request_gifts()
         self._summarize_reserves()
         self.lowest = min(self.lowest, *self.reserves)
@@ -334,6 +338,10 @@ class Tissue(Body):
         self.site_distress += int(self.node_reserves[self.site] < NODE_ALARM)
 
     @property
+    def energy_in_transit(self) -> float:
+        return sum(g.energy for g in self.pending)
+
+    @property
     def energy_error(self) -> float:
-        accounted = sum(self.node_reserves) + self.source + self.dissipated + sum(g.energy for g in self.pending)
+        accounted = sum(self.node_reserves) + self.source + self.dissipated + self.energy_in_transit
         return abs(accounted - (2 * INITIAL_RESERVE + 160.0))

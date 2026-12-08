@@ -17,6 +17,7 @@ from .embodied_study import (
     SIZE, Body, Incident, acquire, evaluation_cases, matrices, region, run_trial,
 )
 from .tissue import NODE_ALARM, PREPARE_COST, Physiology, Tissue
+from .vesicles import VesicleChannel, VesicleRule, VesicleTissue
 
 # Approximate observation model for the optional paid orientation action.
 STEER_MODEL = np.array([[[0.94, 0.05, 0.05], [0.06, 0.95, 0.95]]])
@@ -30,6 +31,9 @@ class DiagnosisArm:
     physiology: Physiology | None
     layout: str = "learned"
     clamp_trend: bool = False
+    packets: bool = False
+    payload_energy: float = 0.0
+    remote_enabled: bool = True
 
 
 ARMS = {
@@ -43,17 +47,28 @@ ARMS = {
     "local_wire_matched_random": DiagnosisArm(Physiology(), "random"),
 }
 
+PACKET_ARMS = {
+    "local_packet_option": DiagnosisArm(Physiology(), packets=True, payload_energy=0.9),
+    "isolated_wires_only": DiagnosisArm(Physiology(), "isolated"),
+    "isolated_local_probes": DiagnosisArm(Physiology(), "isolated", remote_enabled=False),
+    "isolated_packet_message": DiagnosisArm(Physiology(), "isolated", packets=True),
+    "isolated_packet_message_energy": DiagnosisArm(Physiology(), "isolated", packets=True, payload_energy=0.9),
+}
+
 
 def diagnostic_episode(incident: Incident, network: Network, model: np.ndarray, arm: DiagnosisArm) -> dict:
     body: Body | None = None
     if arm.physiology is not None:
-        body = Tissue(
-            network, region(incident.site), incident.declining,
-            site=incident.site, witness=incident.witness, physiology=arm.physiology,
-        )
+        arguments = dict(site=incident.site, witness=incident.witness, physiology=arm.physiology)
+        if arm.packets:
+            body = VesicleTissue(network, region(incident.site), incident.declining, **arguments,
+                                 channel=VesicleChannel(incident.seed), carried_energy=arm.payload_energy)
+        else:
+            body = Tissue(network, region(incident.site), incident.declining, **arguments)
         if arm.physiology.steer:
             model = np.concatenate((model, STEER_MODEL))
-    trial = run_trial(incident, network, model, clamp=arm.clamp_trend, body=body)
+    trial = run_trial(incident, network, model, clamp=arm.clamp_trend, body=body,
+                      remote_enabled=arm.remote_enabled)
     metrics = asdict(trial)
     if isinstance(body, Tissue):
         metric_names = ("wake_count", "wake_energy", "upkeep_energy", "shared_energy",
@@ -61,6 +76,8 @@ def diagnostic_episode(incident: Incident, network: Network, model: np.ndarray, 
         metrics.update({name: getattr(body, name) for name in metric_names})
         metrics["patient_node_distress_ticks"] = body.node_distress[body.patient]
         metrics["donor_node_distress_ticks"] = body.node_distress[1 - body.patient]
+    if isinstance(body, VesicleTissue):
+        metrics.update(body.channel.statistics())
     return metrics
 
 
@@ -85,6 +102,7 @@ class WarningCase:
     separation: int
     true_warning: bool
     replacements: tuple[int, ...]
+    seed: int = 0
 
 
 @dataclass(frozen=True)
@@ -105,20 +123,47 @@ class WarningResult:
     rerouted: bool
     crossing: tuple[tuple[int, int], ...]
     energy_error: float
+    packet_metrics: dict | None = None
+
+
+@dataclass(frozen=True)
+class WarningPackets:
+    signal: bool = True
+    energy: float = 0.0
+    accept: bool = True
+
+
+PACKET_WARNING_ARMS = {
+    "intact_packet_option": (False, WarningPackets(energy=0.9)),
+    "isolated_no_packet": (True, None),
+    "isolated_packet_message": (True, WarningPackets()),
+    "isolated_packet_energy": (True, WarningPackets(signal=False, energy=0.9)),
+    "isolated_packet_message_energy": (True, WarningPackets(energy=0.9)),
+    "isolated_packet_rejected": (True, WarningPackets(energy=0.9, accept=False)),
+}
 
 
 def warning_episode(
     case: WarningCase, network: Network, *, send_cue: bool, clamp_boundary: bool,
-    turnover: bool, allow_preparation: bool = True,
+    turnover: bool, allow_preparation: bool = True, packets: WarningPackets | None = None,
 ) -> WarningResult:
     patch = region(case.site)
     # Keep the local allocation fixed if the outside cue source changes.
-    body = Tissue(
-        network, patch, False, site=case.site, witness=(case.site + SIZE // 2) % SIZE,
-        turnover=case.replacements if turnover else (),
-    )
+    arguments = dict(site=case.site, witness=(case.site + SIZE // 2) % SIZE,
+                     turnover=case.replacements if turnover else ())
+    if packets is None:
+        body = Tissue(network, patch, False, **arguments)
+    else:
+        body = VesicleTissue(network, patch, False, **arguments,
+                             channel=VesicleChannel(case.seed), permit_intake=packets.accept)
     delivered = False
-    if send_cue:
+    if isinstance(body, VesicleTissue) and packets is not None and body.can_release_between(case.source, case.site):
+        signal = ("watch", "shortfall") if send_cue and packets.signal else None
+        token = body.channel.release(body, case.source, case.site, signal, packets.energy)
+        if token is not None:
+            received = body.await_offer(token, case.lead - 1)
+            delivered = received is not None and received.signal is not None
+    elif send_cue and (packets is None or packets.signal):
         def inside_links_only(left: int, right: int) -> bool:
             return region(left) == region(right)
 
@@ -132,6 +177,7 @@ def warning_episode(
     while body.tick < case.lead:
         body.advance()
 
+    energy_before_load = body.channel.delivered_energy if isinstance(body, VesicleTissue) else 0.0
     before = body.node_reserves[case.site]
     unserved = body.apply_load(case.site, SHOCK) if case.true_warning else 0.0
     avoided = body.node_reserves[case.site] >= NODE_ALARM and unserved <= 1e-10
@@ -142,11 +188,14 @@ def warning_episode(
         (left, right) for delivery in body.deliveries for path in delivery.paths
         for left, right in zip(path, path[1:]) if region(left) != region(right)
     }
+    packet_metrics = body.channel.statistics() if isinstance(body, VesicleTissue) else None
+    if packet_metrics is not None:
+        packet_metrics["packet_energy_before_load"] = energy_before_load
     return WarningResult(
         delivered, cue_tick, prepared, case.lead - cue_tick if prepared else 0, before, avoided,
         unserved, body.node_distress[1 - patch], body.shared_energy, body.upkeep_energy,
         body.wake_energy, body.traffic_cost, any(d.interrupted for d in body.deliveries),
-        any(d.repair_ticks for d in body.deliveries), tuple(sorted(crossings)), body.energy_error,
+        any(d.repair_ticks for d in body.deliveries), tuple(sorted(crossings)), body.energy_error, packet_metrics,
     )
 
 
@@ -164,7 +213,8 @@ def warning_cases(seed: int, per_cell: int, gateway: int) -> list[WarningCase]:
                 outside = [node for node in range(16) if node not in (source, gateway)]
                 inside = [node for node in range(16, SIZE) if node not in (site, gateway)]
                 replacements = tuple(rng.sample(outside, 4) + rng.sample(inside, 4))
-                result.append(WarningCase(source, site, lead, span, index % 4 != 0, replacements))
+                packet_seed = seed * 10000 + span * 100 + lead * 10 + index
+                result.append(WarningCase(source, site, lead, span, index % 4 != 0, replacements, packet_seed))
     return result
 
 
@@ -176,7 +226,7 @@ def warning_summary(trials: list[tuple[WarningCase, WarningResult]]) -> dict:
     sham = [trial for case, trial in trials if not case.true_warning]
     cue_ticks = [trial.cue_tick for trial in actual if trial.cue_received]
     active_gateways = {link for _, trial in trials for link in trial.crossing}
-    return {
+    result = {
         "true_episodes": len(actual),
         "sham_episodes": len(sham),
         "received": mean(t.cue_received for t in actual) if actual else None,
@@ -197,13 +247,19 @@ def warning_summary(trials: list[tuple[WarningCase, WarningResult]]) -> dict:
         "gateway_pairs": [list(route) for route in sorted(active_gateways)],
         "max_energy_error": max(t.energy_error for _, t in trials),
     }
+    packet_metrics = [t.packet_metrics for t in actual if t.packet_metrics is not None]
+    if packet_metrics:
+        result.update({key: mean(row[key] for row in packet_metrics) for key in packet_metrics[0]})
+    return result
 
 
-def experiment(seeds: int, pairs: int, epochs: int, per_cell: int) -> dict:
+def experiment(seeds: int, pairs: int, epochs: int, per_cell: int, *, vesicles: bool = False) -> dict:
     diagnostics = defaultdict(list)
     warnings = defaultdict(list)
     diagnostic_seeds = []
     warning_seeds = []
+    diagnostic_arms = ARMS | PACKET_ARMS if vesicles else ARMS
+    warning_arms = (*WARNING_ARMS, *PACKET_WARNING_ARMS) if vesicles else WARNING_ARMS
     mediation = {"clamped_pairs": 0, "clamped_reserve_difference_max": 0.0,
                  "clamped_preparation_changes": 0, "intact_pairs": 0,
                  "intact_reserve_changes": 0, "intact_protection_changes": 0}
@@ -214,6 +270,8 @@ def experiment(seeds: int, pairs: int, epochs: int, per_cell: int) -> dict:
             "learned": learned, "ring": seed_ring(SIZE),
             "random": randomized_links(SIZE, learned, seed + 4096),
         }
+        isolated = {link for link in learned if region(link[0]) == region(link[1])}
+        layouts["isolated"] = isolated
         model = matrices(calibration)
         shifted = evaluation_cases(seed, pairs, gateway, shifted=True)
         conditions = {
@@ -224,7 +282,7 @@ def experiment(seeds: int, pairs: int, epochs: int, per_cell: int) -> dict:
         diagnostic_block = {"seed": seed, "training_relay": gateway, "wire": adaptation.network.wire}
         for condition, incidents in conditions.items():
             diagnostic_block[condition] = {}
-            for name, arm in ARMS.items():
+            for name, arm in diagnostic_arms.items():
                 rows = [
                     diagnostic_episode(incident, Network(SIZE, layouts[arm.layout], failed=incident.failed_relay),
                                        model, arm)
@@ -234,14 +292,18 @@ def experiment(seeds: int, pairs: int, epochs: int, per_cell: int) -> dict:
                 diagnostic_block[condition][name] = summarize_diagnosis(rows)
         diagnostic_seeds.append(diagnostic_block)
 
-        warning_block = {name: [] for name in WARNING_ARMS}
+        warning_block = {name: [] for name in warning_arms}
         for case in warning_cases(seed, per_cell, gateway):
             responses = {}
-            for name in WARNING_ARMS:
-                network = Network(SIZE, learned, failed=gateway if name == "relay_cut" else None)
+            for name in warning_arms:
+                disconnect, packets = PACKET_WARNING_ARMS.get(name, (False, None))
+                network = Network(SIZE, isolated if disconnect else learned,
+                                  failed=gateway if name == "relay_cut" else None)
                 response = warning_episode(
-                    case, network, send_cue=name != "no_cue", clamp_boundary=name == "boundary_clamped",
+                    case, network, send_cue=name not in ("no_cue", "isolated_no_packet"),
+                    clamp_boundary=name == "boundary_clamped",
                     turnover=name == "turnover", allow_preparation=name != "cue_no_preparation",
+                    packets=packets,
                 )
                 responses[name] = response
                 warnings[name].append((case, response))
@@ -261,7 +323,7 @@ def experiment(seeds: int, pairs: int, epochs: int, per_cell: int) -> dict:
         warning_seeds.append({name: warning_summary(rows) for name, rows in warning_block.items()})
 
     by_condition = {
-        condition: {arm: summarize_diagnosis(diagnostics[condition, arm]) for arm in ARMS}
+        condition: {arm: summarize_diagnosis(diagnostics[condition, arm]) for arm in diagnostic_arms}
         for condition in conditions
     }
     by_distance_horizon = {}
@@ -272,8 +334,11 @@ def experiment(seeds: int, pairs: int, epochs: int, per_cell: int) -> dict:
                                        if case.separation == span and case.lead == lead])
                 for name, rows in warnings.items()
             }
+    design = {"seeds": seeds, "pairs_per_seed": pairs, "training_epochs": epochs, "cue_cases_per_cell": per_cell}
+    if vesicles:
+        design["vesicles"] = asdict(VesicleRule())
     return {
-        "design": {"seeds": seeds, "pairs_per_seed": pairs, "training_epochs": epochs, "cue_cases_per_cell": per_cell},
+        "design": design,
         "diagnostics": by_condition, "diagnostic_seeds": diagnostic_seeds,
         "warning": {name: warning_summary(rows) for name, rows in warnings.items()},
         "warning_distance_and_lead": by_distance_horizon, "warning_seeds": warning_seeds,
@@ -287,10 +352,11 @@ def main() -> None:
     parser.add_argument("--pairs", type=int, default=96)
     parser.add_argument("--epochs", type=int, default=8)
     parser.add_argument("--cue-cases", type=int, default=12)
+    parser.add_argument("--vesicles", action="store_true", help="include optional medium packets and isolated controls")
     args = parser.parse_args()
     if min(args.seeds, args.pairs, args.epochs, args.cue_cases) <= 0:
         parser.error("all counts must be positive")
-    print(json.dumps(experiment(args.seeds, args.pairs, args.epochs, args.cue_cases), indent=2))
+    print(json.dumps(experiment(args.seeds, args.pairs, args.epochs, args.cue_cases, vesicles=args.vesicles), indent=2))
 
 
 if __name__ == "__main__":

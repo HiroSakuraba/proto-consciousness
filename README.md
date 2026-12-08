@@ -257,6 +257,44 @@ paired true and sham cases.
 The [local-tissue results](docs/experiments/ramstead-local-tissue-results.json.gz)
 include the per-seed summaries and the distance-by-lead-time results.
 
+#### Vesicle-inspired packets between unlinked bodies
+
+```bash
+python -m proto_consciousness.tissue_study --vesicles --seeds 20 --pairs 96 --epochs 8 --cue-cases 12 > ramstead-vesicle-results.json
+```
+
+The optional channel lets two bodies exchange a small envelope through the
+shared medium without a wire between the endpoints. An envelope can hold a
+typed signal, existing reserve energy, or both. A body can release one every
+three ticks. The sender pays shell cost and escrows the cargo. Distance adds
+delay and lowers encounter probability. The recipient can refuse uptake or pay
+to unpack the envelope. In-flight cargo stays in the energy ledger. Loss,
+expiry, refusal, and unusable cargo dissipate it. A warning is sent once when
+the cue appears. A remote diagnosis needs two releases for request and reply.
+The default packet lives for nine ticks. Packing costs 0.10 energy plus 0.012
+per distance unit, and uptake costs 0.12. Up to 80% of the cargo enters the
+recipient's reserve, subject to capacity. The model aims an envelope at a
+particular recipient and samples an encounter from an exponential distance
+curve. It uses an abstract medium without tracking individual particles.
+
+The suite repeats the established diagnosis and shortage cases and adds
+otherwise matched bodies with every interbody link removed. Isolated controls
+have the channel disabled, carry a message alone, carry usable energy alone,
+carry both, or refuse uptake. The isolated local-probe control can diagnose
+using its own sensors without spending time on unreachable requests.
+
+The medium is represented by a distance-dependent encounter and structured
+uptake, with parameters chosen for the simulator. Colombo et al. (2025) found
+that crowding and interception could constrain vesicle dispersal in their
+systems. Hirosawa et al. (2025) distinguished binding from internalization,
+and Liu et al. (2025) reported selective uptake in their tested cell cultures.
+Ripoll et al. (2026) review recipient interactions and cargo fate. The
+resource balance is a simulator abstraction for usable cargo.
+[Dispersal](https://doi.org/10.1002/jev2.70169) ·
+[Internalization](https://doi.org/10.1038/s41467-025-57617-9) ·
+[Selective uptake](https://doi.org/10.1002/jex2.70088) ·
+[2026 review](https://doi.org/10.1038/s41580-025-00922-4)
+
 ## Layout
 
 | Module | Role |

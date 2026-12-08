@@ -266,7 +266,7 @@ def probe_value(prob: np.ndarray, model: np.ndarray) -> float:
 
 def choose_probe(
     body: Body, site: int, witness: int, prob: np.ndarray, model: np.ndarray,
-    attempts: list[int], *, clamp: bool,
+    attempts: list[int], *, clamp: bool, remote_enabled: bool = True,
 ) -> int | None:
     # The present reserve is identical for both trends at onset. The earlier
     # reserve samples imply the slope; the clamp removes just its forecast term.
@@ -274,6 +274,8 @@ def choose_probe(
     reserve, floor, durations, costs = body.forecast(site, witness)
     scores = {}
     for index, (duration, cost, outcomes) in enumerate(zip(durations, costs, model, strict=True)):
+        if not remote_enabled and index in (0, 3):
+            continue
         predicted = reserve - cost + duration * slope
         if attempts[index] >= (1 if index in (0, 3) else 3) or body.tick + duration >= DEADLINE:
             continue
@@ -288,7 +290,7 @@ def choose_probe(
 
 def run_trial(
     incident: Incident, network: Network, model: np.ndarray, *, clamp: bool = False,
-    upkeep_rate: float = WIRE_UPKEEP, body: Body | None = None,
+    upkeep_rate: float = WIRE_UPKEEP, body: Body | None = None, remote_enabled: bool = True,
 ) -> Trial:
     if body is None:
         body = Body(network, region(incident.site), incident.declining, upkeep_rate)
@@ -302,7 +304,8 @@ def run_trial(
     steered_observation = False
     first_action = ""
     while body.tick < DEADLINE - 1:
-        probe = choose_probe(body, incident.site, incident.witness, prob, model, attempts, clamp=clamp)
+        probe = choose_probe(body, incident.site, incident.witness, prob, model, attempts,
+                             clamp=clamp, remote_enabled=remote_enabled)
         if not first_action:
             first_action = "conserve" if probe is None else (*PROBES, "steer_view")[probe]
         if probe is None:
