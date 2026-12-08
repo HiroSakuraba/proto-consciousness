@@ -155,6 +155,108 @@ incidents. The report records beacon and audit hop counts and distance costs.
 Comparison at the deadline continues to use the same diagnostic probe table,
 per-incident forwarding limits, and matched held-out incidents.
 
+### Two-region embodied inference
+
+```bash
+python -m proto_consciousness.embodied_study --seeds 20 --pairs 96 --epochs 8 > ramstead-32-results.json
+```
+
+Thirty-two nodes share two regional energy reserves. Every incident starts with
+the same failed movement. An obstruction, weak actuator, or failed drive link
+can cause it. The controller can test the actuator, ping the drive link, or
+send a paid request for an external reading. The report needs a paid return
+route as well. Probes and maintenance draw from the reserves that pay for the
+repair. A matching repair must restore motion by tick 16. Both reserves are
+tracked through tick 20. An unrecovered trial contributes 21 to the reported
+mean recovery time.
+
+Training uses scripted fault injections with known causes, paid probes, and
+the adaptive routing rule. Calibration only learns from delivered readings.
+Scouting and link development have the separate training allowance described
+above. The held-out suite moves demand to the other region and repeats it with
+the same heavily used training relay removed in every layout. Each incident is
+paired at the same current reserve and with the same probe draws, with higher
+or lower energy inflow. Link upkeep also affects the sensed trend. Controls
+reset links to the seed ring, randomize
+the mature wires at exactly matched length and link count, reset the learned
+likelihoods to a weak prior, clamp the forecast's trend, combine both resets,
+or halve mature link upkeep. A distant read comes from the other region at a
+ring distance of at least eight sites.
+
+In the 20-seed run, after shifting demand, the mature body obtained 49.3% of
+distant readings and the seed ring obtained 0%. The wire-matched random body
+obtained 50.9%. Correct diagnoses were 73.7%, 69.4%, and 72.7%, respectively.
+The seed ring with weak likelihoods reached 74.6% correct while obtaining 0.8%
+of distant readings. This workload admits effective local diagnosis. The
+mature body spent 5.70 ticks per trial below the affected region's reserve
+alarm. Halving the same links' upkeep reduced this to 2.43 ticks.
+
+The regions and known causes are scaffolded. This benchmark measures paid
+evidence acquisition and repair under a reserve constraint. Testing whether
+regions maintain their own boundaries requires local transfer, activation,
+and repair rules and separate boundary interventions.
+
+The [pooled-body results](docs/experiments/ramstead-32-results.json.gz) include
+the per-seed summaries and all diagnostic conditions from that run.
+
+#### Local tissue and advance-warning experiment
+
+```bash
+python -m proto_consciousness.tissue_study --seeds 20 --pairs 96 --epochs 8 --cue-cases 12 > ramstead-local-tissue-results.json
+```
+
+The local body starts with the same 48 units of reserve as the pooled control.
+Sensing and repair sites start with larger local stores funded within those
+reserves. The remaining tissue can offer energy to an adjacent cell on the
+same side of the candidate boundary. A donor locks its contribution above a
+reserve floor, pays for the transfer, and delivers it one tick later. The
+energy ledger includes stock in transit and environmental uptake.
+
+The backbone stays available. Mature shortcuts can sleep, with 12% standby
+upkeep. Waking costs energy at both ends and takes a tick. A blocked sender
+tries a different neighbor after repeated power refusals. Each endpoint pays a
+share of a working hop. The diagnostic policy can pay to steer the distant
+observer into a more informative view for a short time. It estimates both the
+value of the possible reading and the local energy left after acting. A site
+with a diagnosis can conserve and wait for local energy to fund a repair.
+
+The diagnostic sweep reuses the same incidents and per-probe draws across
+paired controls. It compares the prior pooled body with the local body, the
+local body with awake shortcuts, sharing disabled, the view held fixed, or
+the reserve trend clamped, plus the ring and wire-matched random layouts.
+The graphs and the original probe calibration are acquired with the previous
+training protocol. This isolates the switch in physiology at evaluation time.
+
+The advance-warning test places the cue across the region boundary, with
+distance and available lead time independently set to 4, 8, or 12. A
+recipient can conserve, open its intake, and request extra local energy before
+the scheduled load. The outcome requires serving the load while staying above
+its local reserve floor. Controls include the same packet with preparation
+disabled, withholding the cue, clamping all cross-boundary traffic, removing
+the strongest training relay, and replacing eight ordinary nodes at tick two.
+Sham cues measure wasted preparation. The boundary remains a candidate
+partition given by the arena. The clamp tests causal mediation by that
+interface, and the turnover tests whether usable gateways persist or reroute.
+
+In the 20-seed rerun after moving demand, the pooled body diagnosed 73.7%
+correctly and restored motion in 73.7% of trials. The local body diagnosed
+50.5% correctly and restored motion in 28.9%. Within the local body, sleeping
+shortcuts cut average upkeep from 38.95 to 10.33 energy units and improved
+restoration from 20.3% to 28.9%. Sensor steering yielded a reading in 1.1% of
+trials, with essentially the same restoration rate as the fixed-view arm.
+
+Advance warning plus preparation kept the site above its reserve floor in
+20.6% of true-load trials, compared with 0% when preparation was disabled.
+At 12 ticks of lead time, protection was 91.7%, 42.8%, and 12.8% at distances
+4, 8, and 12. Warning traffic spent local energy. Across the full sweep,
+no-cue sites always served the imposed load but ended below the floor, while
+some warned sites could not serve the whole load. With the boundary clamped,
+the recipient's pre-load reserve matched the no-cue control in all 2,160
+paired true and sham cases.
+
+The [local-tissue results](docs/experiments/ramstead-local-tissue-results.json.gz)
+include the per-seed summaries and the distance-by-lead-time results.
+
 ## Layout
 
 | Module | Role |
