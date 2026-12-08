@@ -1,17 +1,18 @@
-"""Print the stage A and B pass-condition table."""
+"""Print the stage A–D pass-condition table."""
 
 from __future__ import annotations
 
 from .checks import all_results as stage_ab_results, distress_log
 from .future import STAGES
 from .stage_c import all_results as stage_c_results
+from .stage_d import all_results as stage_d_results
 
 
 def render() -> tuple[str, bool]:
-    results = stage_ab_results() + stage_c_results()
+    results = stage_ab_results() + stage_c_results() + stage_d_results()
     distress = distress_log()
     lines = [
-        "Proto-consciousness reference simulator — stage A, B, and C pass conditions",
+        "Proto-consciousness reference simulator — stage A through D pass conditions",
         "seed=0 for the scripted episodes; the two-view sampler uses seed 0 and n=200",
         "",
         f"{'Stage':<6} {'Result':<6} Condition",

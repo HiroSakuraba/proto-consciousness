@@ -17,8 +17,10 @@ actuator produce the same failed movement). Stage B is two complementary
 probes on an 8-unit lattice, with communication cost and a residual monitor
 for a cause the table was not given. Stage C adds delayed shortages, slow
 regional states under both coupling rules, and mutable links, each runnable
-on its own before the combined episode. Stages D–G have interfaces only.
-Stage H and the welfare review are documentation.
+on its own before the combined episode. Stage D treats the organism as a
+target of inference: scripted probes teach a fault table, held-out trials
+use it, and a correlated brownout is scored against abstention. Stages E–G
+have interfaces only. Stage H and the welfare review are documentation.
 
 ## Run
 
@@ -45,6 +47,7 @@ Requires Python 3.11+ and NumPy.
 | `simulator.py` | Synchronous reference tick, plus a seeded async schedule |
 | `checks.py` | The stage A and B episodes |
 | `stage_c.py` | Delayed shortages, both couplings, mutable links, the combined constraint |
+| `stage_d.py` | Fault filter, diagnostic probes, brownout versus world change |
 | `future.py` | Stage list, untrained learning track, empty workspace, light-cone and access stubs |
 
 One synchronous tick:
@@ -68,7 +71,7 @@ A gift can be spent onward in the same tick. The synchronous schedule cannot.
 | A. One loop | Implemented. One unit, two-cause arena, energy and heat ledger, bounded `g`, Bayesian table, hand-written policy. |
 | B. Collective inference | Implemented. Complementary weak probes, precise remote probe, 8-unit lattice, hop cost, residual monitor. |
 | C. Anticipation, body, and repair | Implemented. Delayed shortages, both couplings at equal bytes, mutable links with strain readouts, opacity ablation, combined cooling-plus-bottleneck. |
-| D. Organism as a target of inference | Deferred. Randomized faults, correlated brownouts, diagnostic actions. |
+| D. Organism as a target of inference | Implemented. Learned diagnostic probes, matched initial errors, correlated brownout with abstention. |
 | E. Collective attention | Deferred. The tick already calls an empty one-slot workspace. |
 | F. Flexible access | Deferred. Binding, rehearsal, report, attention model. |
 | G. Growth | Deferred. Same rules at 8, 32, and 128. Do not scale past 32 without the welfare review below. |
@@ -108,11 +111,15 @@ These are reference choices for this pass, not claims about consciousness.
 - **Stage C couplings.** Both modes send one quantized word up and one down per slow step, at the same bit width (4 bits in the calibration, 2 bits for the combined command). Two-way quantizes the residual over [-8, 8] and adds it to the prediction. Feedforward replaces the prediction with the raw value quantized over [0, 80]. The forecast is stored on the organ; replacing a cell clears only that cell's copy.
 - **Stage C body.** Four training loads raise the gap edge from conductance 0.2 to 1.0. The route is open when conductance is at least 0.8 and latency is 1 hop. A memory reset clears the controller label and leaves the edge. A structure reset restores the baseline edge and leaves the label. Strain at or above 0.8 selects a repair. The opacity ablation zeros the strain channel. Delivery reads conductance, so it still runs. The test-time task is which of three conducting edges is fatigued, and that has no other cue.
 - **Stage C combined constraint.** Base heat 40, spike +30, each coolant unit cancels 8, and comfort needs 4 units on site before tick 6. The main link carries 1 unit at a time and takes 2 ticks, so it lands 2 units before the spike. The shunt carries a single packet of up to 6 and also takes 2 ticks, but it starts closed. Solo cooler and solo hauler never open it. A static body cannot. With no alternate edge, neither coupling can clear the spike. The feedforward command quantizes the need of 4 onto [0, 15] at 2 bits and sends 5. Two-way sends 4. Feedback-after-failure wastes the failed 1-unit haul, then opens the shunt.
+- **Stage D faults.** Four causes share one initial shortfall, likelihood 0.90 and error 1.0, so the posterior stays uniform. A reference probe, an external probe, and an actuator probe identify sensor bias, a world change, and a weak actuator. A link fault stays at one half on those probes and is identified by a round-trip ping. Scripted trials show the characteristic outcome four times when a probe's true rate is at least 0.70 or at most 0.30, and both outcomes equally otherwise. Held-out trials use seed 1, sixteen per cause. The agent may run at most four probes and one repair. It commits only if the leader is at least 0.60 and ahead by at least 0.20. Otherwise it abstains.
+- **Stage D baselines.** Passive always names the first tied cause. Fixed trust treats every shortfall as a world change. Reliability-only lowers sensor trust and, with no probe, always names the sensor. Fault detection reports an unnamed fault, which is never a cause. The multiclass Brier score uses the distribution the policy acted on. The binary Brier score is the squared error of the probability on the true cause.
+- **Stage D brownout.** The local shortfall is likelihood 0.80 for both an internal brownout and a world change, so the agent abstains. A healthy neighbor is likelihood 0.90 under the brownout and 0.20 under a world change. The neighbor packet takes one hop when the relay is healthy and two hops when the brownout slows it. The internal label is allowed only after that packet arrives, and only at posterior 0.70 with a margin of 0.20. A recovery reading, likelihood 0.75 versus 0.10, is the other internal cue. The fixed-trust baseline still calls both the clear brownout and the ambiguous shortfall a world change.
 
 ## What the pass table is
 
-The runner's rows are the stage A, B, and C pass conditions from the design's
+The runner's rows are the stage A–D pass conditions from the design's
 implementation table, plus the stage C coupling check that the two regional
 rules are actually distinct. A row passes only when the measured numbers meet
-the gates in `checks.py` and `stage_c.py`. The tests assert those numbers
-directly. Distress-time is printed under the table and is not one of those gates.
+the gates in `checks.py`, `stage_c.py`, and `stage_d.py`. The tests assert
+those numbers directly. Distress-time is printed under the table and is not
+one of those gates.
