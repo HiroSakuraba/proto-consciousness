@@ -55,15 +55,19 @@ LATCH_PAIR_GAIN = 6.5
 LATCH_EXTINCT_GAIN = 14.0
 LATCH_DT = 0.30
 EFFECTOR_RATE = 0.25
+REINFORCEMENT_DECAY = 0.985
+REINFORCEMENT_RATE = 0.32
+REINFORCEMENT_GAIN = 2.5
 PREPARE_GATE_X2 = 0.60
 PREPARE_GATE_X0 = 0.35
 
 
 @dataclass
 class GRNMemoryTissue(SheetTissue):
-    """SheetTissue with a fixed-weight 3-node dynamical GRN per cell."""
+    """SheetTissue with a fixed-weight GRN and optional slow reinforcement state."""
 
     grn_enabled: bool = True
+    reinforcement_trace: bool = False
     grn: np.ndarray = field(init=False)
     grn_preparations: int = field(default=0, init=False)
     preparation_until: dict[int, int] = field(default_factory=dict, init=False)
@@ -73,8 +77,9 @@ class GRNMemoryTissue(SheetTissue):
         super().__post_init__()
         n = self.network.size
         # Start in the naive low-attractor resting state (~0.02).
-        self.grn = np.full((n, 3), 0.02, dtype=float)
+        self.grn = np.full((n, 4 if self.reinforcement_trace else 3), 0.02, dtype=float)
         self.grn[:, 0] = 0.0
+        self.grn[:, 3:] = 0.0
         self._cue_pulse = np.zeros(n, dtype=float)
 
     def inject_cue(self, node: int, strength: float = CUE_INPUT) -> None:
@@ -105,9 +110,16 @@ class GRNMemoryTissue(SheetTissue):
         # Coincidence (x0 * stress) pushes across saddle to upper attractor.
         # Late unreinforced cue (x0 in (0.15, 0.45) with stress == 0) extinguishes.
         extinct_window = (next_x0 > 0.15) & (next_x0 < 0.45)
+        coincidence = next_x0 * stress
+        reinforcement = LATCH_PAIR_GAIN * coincidence
+        if self.reinforcement_trace:
+            x3 = self.grn[:, 3]
+            next_x3 = REINFORCEMENT_DECAY * x3 + REINFORCEMENT_RATE * coincidence * (1.0 - x3)
+            reinforcement += REINFORCEMENT_GAIN * next_x3 * coincidence
+            self.grn[:, 3] = next_x3
         logit = (
             BISTABLE_SLOPE * (x1 - BISTABLE_SADDLE)
-            + LATCH_PAIR_GAIN * (next_x0 * stress)
+            + reinforcement
             - LATCH_EXTINCT_GAIN * np.where(extinct_window, next_x0 * (1.0 - stress), 0.0)
         )
         target_x1 = 1.0 / (1.0 + np.exp(-np.clip(logit, -20.0, 20.0)))
@@ -123,7 +135,8 @@ class GRNMemoryTissue(SheetTissue):
     def replace_nodes(self, nodes: tuple[int, ...]) -> None:
         super().replace_nodes(nodes)
         for node in nodes:
-            self.grn[node] = (0.0, 0.02, 0.02)
+            self.grn[node, :3] = (0.0, 0.02, 0.02)
+            self.grn[node, 3:] = 0.0
             self._cue_pulse[node] = 0.0
             self.preparation_until.pop(node, None)
 
@@ -168,6 +181,7 @@ class GRNMemoryTissue(SheetTissue):
             LATCH_EXTINCT_GAIN,
             LATCH_DT,
             EFFECTOR_RATE,
+            *((REINFORCEMENT_DECAY, REINFORCEMENT_RATE, REINFORCEMENT_GAIN) if self.reinforcement_trace else ()),
         )
 
 
@@ -240,7 +254,9 @@ def _grn_probe(body: GRNMemoryTissue) -> dict:
     return _run_grn_window(body, cue=False, shortage=False, work=CHALLENGE_WORK)
 
 
-def run_grn_memory_assay(size: int = 512, seeds: int = 4, washout_ticks: int = 36) -> dict:
+def run_grn_memory_assay(
+    size: int = 512, seeds: int = 4, washout_ticks: int = 36, *, reinforcement_trace: bool = False,
+) -> dict:
     """Compare matched cue and shortage counts at several training cadences."""
     if seeds < 1 or washout_ticks < 0:
         raise ValueError("Use positive seeds and a nonnegative washout")
@@ -257,16 +273,21 @@ def run_grn_memory_assay(size: int = 512, seeds: int = 4, washout_ticks: int = 3
                 SheetNetwork(size, sheet_links(size)), 1, False, source=stock,
                 physiology=Physiology(metabolism=metabolism), site=site,
                 witness=site - SPAN * WIDTH, channel=VesicleChannel(seed + 101), intake=IntakeRule(),
+                reinforcement_trace=reinforcement_trace,
             )
             unpaired = deepcopy(paired)
+            single_pair = None
             for cue, paired_shortage, unpaired_shortage in events:
                 if cue:
                     paired.inject_cue(site)
                     unpaired.inject_cue(site)
                 _run_grn_window(paired, cue=False, shortage=paired_shortage)
                 _run_grn_window(unpaired, cue=False, shortage=unpaired_shortage)
+                if paired_shortage and single_pair is None:
+                    single_pair = deepcopy(paired)
 
-            for body in (paired, unpaired):
+            assert single_pair is not None
+            for body in (paired, unpaired, single_pair):
                 _settle_training(body, washout_ticks)
             match_storage(paired, unpaired)
             reserve_gap = storage_gap(paired, unpaired)["max_cell_reserve_gap"]
@@ -274,17 +295,18 @@ def run_grn_memory_assay(size: int = 512, seeds: int = 4, washout_ticks: int = 3
             # Replace the receiving cell's latch and effector with the unpaired
             # state and leave its other state and reserves intact.
             cleared = deepcopy(paired)
-            cleared.grn[site, 1:] = unpaired.grn[site, 1:]
+            cleared.grn[site, 1:3] = unpaired.grn[site, 1:3]
             quiet = deepcopy(paired)
             extinguished = deepcopy(paired)
             for _ in range(6):
                 _grn_probe(extinguished)
             _settle_training(extinguished, washout_ticks)
-            latch = {name: float(body.grn[site, 1]) for name, body in
-                     (("paired", paired), ("unpaired", unpaired), ("extinguished", extinguished))}
+            latch = {name: float(body.grn[site, 1]) for name, body in (
+                ("paired", paired), ("unpaired", unpaired), ("extinguished", extinguished), ("single_pair", single_pair),
+            )}
             fixed = paired.passive_hardware_signature() == unpaired.passive_hardware_signature()
             natural = _grn_probe(deepcopy(paired))
-            for body in (paired, unpaired, cleared, quiet, extinguished):
+            for body in (paired, unpaired, cleared, quiet, extinguished, single_pair):
                 _standardize_probe_reserve(body)
             results = {
                 "paired": _grn_probe(paired),
@@ -293,6 +315,7 @@ def run_grn_memory_assay(size: int = 512, seeds: int = 4, washout_ticks: int = 3
                 "latch_cleared": _grn_probe(cleared),
                 "no_probe": _run_grn_window(quiet, cue=False, shortage=False),
                 "extinguished": _grn_probe(extinguished),
+                "single_pair": _grn_probe(single_pair),
             }
             rows.append({"seed": seed, "hardware_weights_identical": fixed, "reserve_gap": reserve_gap,
                          "pre_probe_latch": latch, "outcomes": results})
@@ -309,4 +332,7 @@ def run_grn_memory_assay(size: int = 512, seeds: int = 4, washout_ticks: int = 3
             "max_energy_error": max(result["energy_error"] for row in rows for result in row["outcomes"].values()),
             "rows": rows,
         }
-    return {"size": size, "seeds": seeds, "washout_ticks": washout_ticks, "by_gap_windows": cases}
+    return {
+        "size": size, "seeds": seeds, "washout_ticks": washout_ticks,
+        "reinforcement_trace": reinforcement_trace, "by_gap_windows": cases,
+    }

@@ -12,11 +12,11 @@ clamped control by at least ``VIABILITY_GATE`` (frozen a priori).
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 from statistics import mean
 
-from .emergent_waves import COUPLING_K, FastBurst, WaveTissue, run_emergent_wave_study
+from .emergent_waves import COUPLING_K, MIN_FORWARD_PHASE, FastBurst, WaveTissue, run_emergent_wave_study
 from .front_study import (
     ANNOUNCED_LOAD,
     EXERCISE_LOAD,
@@ -45,6 +45,10 @@ class ArmConfig:
     coupling_k: float
     anesthesia_strength: float
     use_workspace: bool
+    raise_gift_targets: bool = True
+    forecast_preparation: bool = True
+    guard_gift_transfers: bool = True
+    min_forward_phase: float | None = None
 
 
 ARMS: dict[str, ArmConfig] = {
@@ -78,6 +82,10 @@ def _evaluate_bin(
         wave_seed=seed + 31,
         coupling_k=cfg.coupling_k,
         anesthesia_strength=cfg.anesthesia_strength,
+        raise_gift_targets=cfg.raise_gift_targets,
+        forecast_preparation=cfg.forecast_preparation,
+        guard_gift_transfers=cfg.guard_gift_transfers,
+        min_forward_phase=cfg.min_forward_phase,
     )
     ws = InnerScreenWorkspace() if cfg.use_workspace else None
     sites = affected_sites(body_size, front)
@@ -139,6 +147,9 @@ def _evaluate_bin(
         "warning_arrival_tick": arrival,
         "warning_energy": body.channel.release_energy + body.channel.unpack_energy,
         "work_unserved": work_unserved,
+        "valence_preparations": body.valence_preparations,
+        "wave_hops": body.wave_gated_propagations,
+        "wave_preparations": body.wave_preparations,
         "energy_error": body.energy_error,
     }
 

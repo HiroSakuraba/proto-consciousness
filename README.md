@@ -585,6 +585,47 @@ These are results for the reported layouts, timing, and four seeds.
 [Mechanism results](docs/experiments/unified-mechanisms-controlled-512.json.gz) ·
 [Organism results](docs/experiments/organism-independent-controls-512.json.gz)
 
+#### Gift requests, directional hops, and spaced reinforcement
+
+```bash
+python -m proto_consciousness.mechanism_controls_study --size 512 --seeds 4 > mechanism-controls.json
+```
+
+Diffused urgency can still raise a cell's gift target. A donor with nearly
+the same reserve as the recipient now sends only if the recipient has
+prepared. Preparation still requires enough reserve to pay for it. Its
+forecast subtracts an estimate of the additional load from the reserve at
+the cell's planning horizon. The extra load is proportional to the part
+of the urgency that came from neighbors, capped at the front's modeled
+load. The comparison varies the transfer rule and preparation guard
+independently and also tests unboosted gift targets.
+
+The optional directional gate keeps the original crest check and also
+requires a forward neighbor phase difference smaller than π/2. The study
+compares the crest rule alone with two forward rules, one with a zero
+minimum and one with a 0.10-radian minimum. All arms use paid warning
+packets and the same phase and delivery seeds.
+
+The optional fourth state in the fixed-weight GRN accumulates coincidence
+between a cue and a shortage. It decays between exposures and increases
+reinforcement on later pairings. The extinction rule still runs on an
+unanswered cue. The comparison includes eight dense or spaced pairings,
+one pairing, matched unpaired exposure, and probe and extinction controls.
+
+Across four seeds and three distances, the gift guard and forecast kept
+viability at 15.625% for six ticks, raised it from 34.375% to 43.75% for
+ten ticks, and raised it from 56.25% to 87.5% for fourteen ticks. The gift
+guard accounts for those gains. The forecast reduced fourteen-tick
+preparations from 11 to 10 per run under that guard.
+
+Across the same sweep, the 0.10-radian minimum cut ordinary-drive hops
+from 48 to 14 and slow-drive hops from 24 to 2. The fourth GRN state
+produced a preparation response in all four spaced-training seeds at both
+gaps after the standardized reserve draw. The single-pair, unpaired, and
+extinction probes produced no preparation. The
+[full results](docs/experiments/mechanism-controls-512.json.gz) include the
+controls and per-seed outcomes.
+
 ## Layout
 
 | Module | Role |

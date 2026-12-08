@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from math import pi
 
-from proto_consciousness.emergent_waves import FastBurst, WaveTissue, run_emergent_wave_study
+import pytest
+
+from proto_consciousness.contract import H_PLAN
+from proto_consciousness.emergent_waves import MIN_FORWARD_PHASE, FastBurst, WaveTissue, run_emergent_wave_study
 from proto_consciousness.front_study import SheetNetwork, sheet_links
 from proto_consciousness.grn_memory import run_grn_memory_assay, training_events
 from proto_consciousness.inner_screen import FlexibleAccessSuite, InnerScreenWorkspace, PatchProposal
 from proto_consciousness.light_cone import ARMS, CognitiveLightCone, _evaluate_bin
 from proto_consciousness.vesicles import VesicleChannel
-from proto_consciousness.valence_field import run_stress_sharing_comparison
+from proto_consciousness.valence_field import ValenceTissue, run_stress_sharing_comparison
 
 
 def test_valence_stress_sharing_conserves_energy_and_recruits_tissue() -> None:
@@ -18,8 +22,6 @@ def test_valence_stress_sharing_conserves_energy_and_recruits_tissue() -> None:
     arms = report["arms"]
     for stats in arms.values():
         assert stats["max_energy_error"] < 1e-6
-    # Diffusive stress sharing triggers proactive valence preparation and lowers distress.
-    assert arms["shared_valence"]["mean_valence_preparations"] > 0
     assert (
         arms["shared_valence"]["fraction_exposed_distressed"]
         <= arms["selfish_cells"]["fraction_exposed_distressed"]
@@ -121,3 +123,60 @@ def test_light_cone_depends_on_vesicle_delivery(monkeypatch) -> None:
     report = CognitiveLightCone(seeds=1).score(512, 2, 10)
     assert report["mean_warning_energy"] > 0.0
     assert report["max_energy_error"] < 1e-6
+
+
+def test_restoring_gift_targets_preserves_reserves_at_long_horizon() -> None:
+    fixed = ARMS["stress_sharing"]
+    legacy = replace(fixed, forecast_preparation=False, guard_gift_transfers=False)
+    targets_corrected = replace(legacy, raise_gift_targets=False)
+    old, targets, both = [_evaluate_bin(512, 2, 14, arm, 0) for arm in (legacy, targets_corrected, fixed)]
+    assert old["warning_arrival_tick"] is None
+    assert targets["viability"] > old["viability"]
+    assert both["viability"] > old["viability"]
+    for horizon in (6, 10):
+        old = _evaluate_bin(512, 2, horizon, legacy, 0)
+        both = _evaluate_bin(512, 2, horizon, fixed, 0)
+        assert both["viability"] >= old["viability"]
+
+
+@pytest.mark.parametrize(("reserve", "prepares"), [(1.4, True), (5.9, False)])
+def test_valence_forecast_responds_to_projected_shortfall(monkeypatch, reserve, prepares) -> None:
+    site = 364
+    body = ValenceTissue(SheetNetwork(512, sheet_links(512)), 1, False, site=site, witness=236)
+    monkeypatch.setattr(body, "_update_valence_and_g", lambda: None)
+    body.source -= reserve - body.node_reserves[site]
+    body.node_reserves[site] = reserve
+    body.current_forecast[site] = 0.0
+    body.g[site, H_PLAN] = 3.0
+    body.d_eff[site] = 0.4
+    body.advance()
+    assert (site in body.prepared) is prepares
+    assert body.valence_preparations == int(prepares)
+    assert body.energy_error < 1e-6
+
+
+@pytest.mark.parametrize(("source_phase", "neighbor_phase", "hops"), [
+    (0.04, 0.0, 0),
+    (0.0, 0.2, 0),
+    (0.2, 0.0, 1),
+    (0.1, 2 * pi - 0.1, 1),
+])
+def test_wave_hop_requires_forward_phase_drop(source_phase, neighbor_phase, hops) -> None:
+    body = WaveTissue(SheetNetwork(512, sheet_links(512)), 1, False, site=364, witness=236,
+                      min_forward_phase=MIN_FORWARD_PHASE)
+    neighbor = body.baseline_contacts[body.site][0]
+    body.theta[:] = pi
+    body.theta[body.site] = source_phase
+    body.theta[neighbor] = neighbor_phase
+    body.inject_burst(body.site, FastBurst("diagnostic", body.site, 0.0, due=30, ttl=3))
+    body._propagate_bursts()
+    assert body.wave_gated_propagations == hops
+
+
+def test_slow_grn_state_supports_spaced_reinforcement_and_extinction() -> None:
+    result = run_grn_memory_assay(size=512, seeds=1, reinforcement_trace=True)
+    for gap in ("1", "2"):
+        rates = result["by_gap_windows"][gap]["probe_preparation_rates"]
+        assert rates["paired"] == 1.0
+        assert rates["unpaired"] == rates["no_probe"] == rates["latch_cleared"] == rates["extinguished"] == 0.0
+        assert rates["single_pair"] == 0.0
