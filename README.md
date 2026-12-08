@@ -84,6 +84,48 @@ The budget covers forwarding over those paths. Route discovery, detecting
 failures, and physiology are outside this diagnostic relay benchmark. Set
 `--deadline`, `--budget`, `--failed-region`, and `--seed` to check sensitivity.
 
+### Adaptive links and relay roles
+
+```bash
+python -m proto_consciousness.adaptive_study --size 32 --seed 20261208
+python -m proto_consciousness.adaptive_study --size 512 --seed 20261209 --json
+```
+
+The diagnostic study supports 32, 128, 256, and 512 nodes. Every adaptive
+network starts from a ring. Endpoints can trial a shortcut after separate
+acknowledged incidents give them referrals through the same neighbor. Both
+endpoints must be able to afford the wire. There is no preferred degree or
+assigned relay role. Measure relay load by acknowledged traffic forwarded on
+held-out calibration incidents. Run three maintenance prices with the seed
+links first protected and then eligible for expiry.
+
+Charge wire length at installation, reserve that wire at each endpoint, and
+charge length-dependent upkeep every training epoch. Report the construction,
+maintenance, and handshake totals separately. A quiet link that falls short
+of its upkeep for two epochs expires. Training includes mixed-distance
+incidents and real return acknowledgments. A shortcut handshake takes four
+link transmissions through the introducer. In evaluation all layouts use the
+same neighbor-only routing, hop and distance-cost budgets, twelve-tick decision
+deadline, and eight-tick acknowledgment window. Failed sends are charged and
+take two ticks to time out. Each sender learns about its own failed next hop.
+Detours and backtracking consume the same budget as other transmissions.
+
+Held-out workloads move the decision sites and put more weight on distant
+sources. Separate failure conditions remove a common random node or each
+layout's busiest relay. The shifted, healthy and failure conditions share
+incidents whose endpoints survive every removal. The fixed control is the
+two-relay layout from the regional-relay experiment at 128, with the same
+regional pattern at other sizes. Random controls preserve surviving seed
+links, shortcut lengths and counts, and the endpoint wire allowance.
+
+`--json` includes correct and wrong calls, complete evidence delivery, wire
+cost, control traffic, isolates, and per-report repair ticks. Repair time is
+measured from the first failed send to timely delivery, with unrecovered
+reports counted separately. The reported Pareto set compares shifted accuracy,
+worst-case fault accuracy, wrong calls, wire, and transmission cost. A cheap
+layout can be nondominated even with poor service. This experiment uses
+diagnostic routing and leaves the Stage G growth and welfare review separate.
+
 ## Layout
 
 | Module | Role |
