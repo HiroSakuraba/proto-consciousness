@@ -65,6 +65,25 @@ probe model. The output reports accuracy, wrong diagnoses, abstentions, and
 observation transmissions per incident. Communication is counted as traffic
 in this experiment, which uses the Stage D diagnostic model.
 
+### Regional relays at 128 nodes
+
+```bash
+python -m proto_consciousness.regional_relay
+```
+
+Four layouts use the same 128 diagnostic nodes and 256 links. The two sources
+are in separate regions at least three regions away from the decision site.
+Every layout gets the same four noisy probe results, eight ticks, and at most
+24 report transmissions across links per incident. The three shortcut layouts
+have the same local links and region-to-region links. They vary in how many
+nodes carry those shortcuts. The experiment also removes the same site in each
+layout and reports results for incidents involving its region.
+
+Reports follow precomputed shortest paths after either topology is selected.
+The budget covers forwarding over those paths. Route discovery, detecting
+failures, and physiology are outside this diagnostic relay benchmark. Set
+`--deadline`, `--budget`, `--failed-region`, and `--seed` to check sensitivity.
+
 ## Layout
 
 | Module | Role |
