@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from math import isfinite
-from typing import ClassVar
+from typing import AbstractSet, ClassVar
 
 from .adaptive_relay import edge, seed_ring
 from .embodied_study import BASE_COSTS, HOP_ENERGY, INITIAL_RESERVE, SIZE, Body
@@ -79,7 +79,7 @@ class Tissue(Body):
     observation_until: dict[int, int] = field(default_factory=dict, init=False)
     awake_until: dict[tuple[int, int], int] = field(default_factory=dict, init=False)
     ready_at: dict[tuple[int, int], int] = field(default_factory=dict, init=False)
-    scaffold: set[tuple[int, int]] = field(init=False)
+    scaffold: AbstractSet[tuple[int, int]] = field(init=False)
     base_upkeep: list[float] = field(init=False)
     full_upkeep: dict[tuple[int, int], float] = field(init=False)
     wake_count: int = field(default=0, init=False)
@@ -99,7 +99,7 @@ class Tissue(Body):
         half = size // 2
         if half < 4 or not (0 <= self.site < size and 0 <= self.witness < size):
             raise ValueError("Local tissue needs two regions of at least four nodes and valid sensing sites")
-        self.scaffold = seed_ring(size)
+        self.scaffold = self.structural_links()
         self.node_reserves = [INITIAL_RESERVE / REGION_SIZE] * size
         self._redistribute_starting_energy()
         self.inflow_local = [2.3 / REGION_SIZE] * size
@@ -131,6 +131,9 @@ class Tissue(Body):
             self._take_offline(self.network.failed)
         self.sensed_trend = self.current_forecast[self.site] + self.expected_production(self.site, 1)
         self._summarize_reserves()
+
+    def structural_links(self) -> AbstractSet[tuple[int, int]]:
+        return seed_ring(self.network.size)
 
     def _redistribute_starting_energy(self) -> None:
         # The preassigned diagnostic site and witness begin with larger stores,
@@ -324,9 +327,7 @@ class Tissue(Body):
         for recipient, contacts in enumerate(self.baseline_contacts):
             if recipient == self.network.failed:
                 continue
-            goal = 3.45 if recipient == self.site else 2.90 if recipient == self.witness else 1.25
-            if recipient in self.prepared:
-                goal = 5.40
+            goal = self.gift_goal(recipient)
             requested = goal - snapshot[recipient]
             if requested < 0.12:
                 continue
@@ -342,6 +343,11 @@ class Tissue(Body):
                 self.active_energy += self._debit_node(donor, GIFT_COST)
                 self.pending.append(PendingGift(donor, recipient, amount))
                 requested -= amount
+
+    def gift_goal(self, node: int) -> float:
+        if node in self.prepared:
+            return 5.40
+        return 3.45 if node == self.site else 2.90 if node == self.witness else 1.25
 
     def _upkeep_now(self) -> list[float]:
         cost = self.base_upkeep.copy()
@@ -363,6 +369,12 @@ class Tissue(Body):
     def _settle_medium(self) -> None:
         pass
 
+    def ambient_inflow(self, node: int, patch: int) -> float:
+        inflow = self.inflow_local[node]
+        if self.declining and patch == self.patient and self.tick <= 9:
+            inflow = 0.18 / REGION_SIZE
+        return inflow + (PREPARED_INFLOW if node in self.prepared else 0.0)
+
     def advance(self, *, conserving: bool = False) -> None:
         self.tick += 1
         self._receive_gifts()
@@ -380,11 +392,7 @@ class Tissue(Body):
             basal = BASAL * (0.36 if rest else 1)
             self._debit_node(node, basal)
             self.upkeep_energy += self._debit_node(node, charge)
-            inflow = self.inflow_local[node]
-            if self.declining and patch == self.patient and self.tick <= 9:
-                inflow = 0.18 / REGION_SIZE
-            if node in self.prepared:
-                inflow += PREPARED_INFLOW
+            inflow = self.ambient_inflow(node, patch)
             intake = min(inflow, NODE_CAP - self.node_reserves[node], self.source)
             self.node_reserves[node] += intake
             self.source -= intake

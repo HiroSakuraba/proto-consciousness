@@ -356,6 +356,83 @@ region. Those controls leave packet speed and distance-dependent loss unchanged.
   production. Allowing packets matched the local-probe rate. Wide diagnostic
   trials delivered zero remote readings.
 
+#### 1,024 nodes and a spreading shortage
+
+```bash
+python -m proto_consciousness.scale_study --size 1024 --seeds 4 --epochs 6 --pairs 30 --cue-cases 8 --jobs 4 > proto-consciousness-1024-scale.json
+python -m proto_consciousness.front_study --size 1024 --with-512-control --seeds 4 --cases 4 --jobs 4 > proto-consciousness-1024-front.json
+```
+
+The first command repeats the 512-node ring test at 1,024 nodes, retaining
+per-cell resources, physical node spacing, packet losses, and deadlines.
+The second command uses adjacent 32-column sheets with face-to-face contacts
+within each region and an unlinked interface. A shortage reaches one cell
+first and spreads one grid step per tick. Each exposed cell experiences
+seven ticks of extra work and receives 15% of its usual ambient intake.
+The preparation action and its uptake obey that same local inlet constraint.
+Cells share energy over their local contacts. The warning is addressed to
+one cell, which can accept or refuse it based on its expected reserve.
+The 512 and 1,024 runs match front radii, lead times, distances, and sham cues.
+
+Wide ring repair with local production stayed at 65.8% at both sizes, with
+zero remote diagnostic readings. In the broadest sheet case the front could
+expose 117 cells at 1,024 nodes, compared with 108 at 512. At 1,024, the
+forecast warning arm reduced the share of exposed cells crossing their
+reserve floor from 96.6% to 91.3% in the broadest front. Work completion
+and reserve-floor violations are scored separately.
+
+The figure renderer takes a collected JSON with the 512 and 1,024 scale
+studies under `ring`, keyed by size, and the complete spreading-shortage
+result under `sheet`.
+
+#### Traveling, synchronous, and shuffled preparation
+
+```bash
+python -m proto_consciousness.wave_study --size 1024 --seeds 4 --cases 4 --jobs 4 > proto-consciousness-wave-results.json
+python -m proto_consciousness.wave_study --size 1024 --seeds 4 --cases 4 --jobs 4 --preparation-cap 30 > proto-consciousness-wave-capped.json
+```
+
+A parcel crosses the isolated interface to one receiver. Its warning becomes
+available to surrounding cells after one tick per local contact hop, up to
+nine hops. All arms use the same notice route and local reflex when work
+actually arrives. A cell can use a phase gate to check its reserve and start
+or cancel preparation. The existing tissue rules then govern conservation,
+intake, and energy sharing.
+
+The experiment prescribes the initial phases, aligning the receiver's open
+phase to the tick before the announced onset. The traveling condition passes
+phase along nearest-neighbor contacts with a one-tick delay. A reverse wave
+travels inward. The synchronous condition gives every cell the receiver's
+phase. The shuffled condition permutes the traveling offsets while retaining
+their distribution and the receiver's phase. Each cell gets one gate opening
+per four-tick cycle. The sensing and relay budgets are prepaid and identical
+across arms, including a silent reference. Changes in preparation and resource
+transfers can still change the energy spent on responding.
+
+Each true load is tested at the predicted front speed and at twice that speed
+with the same warning. Sham trials send a warning followed by ordinary intake
+and work. Metrics separate reserve-floor violations, work left unserved, and
+alert-driven preparation. False-warning recovery measures the time until all
+alert-driven preparation clears and the largest decrease in mean reserve
+relative to the matched silent trial. The report includes all trials and
+separate paired analyses of the trials where the parcel was opened.
+
+The capped sensitivity run imposes an experimental allowance of 30 paid
+warning preparations per trial. A matched shuffled ranking resolves requests
+that occur on the same tick. Its full-cap subset contains the opened cases
+where all four rhythms used the entire allowance. The allowance equalizes
+preparation payments in that subset. How long cells stay ready and how much
+energy they subsequently receive can still vary.
+
+In 116 opened true-warning cases, the aligned traveling schedule reduced
+reserve-floor crossings to 14.3% at the predicted front speed, compared
+with 40.7% under synchrony. At twice the speed the same schedules gave
+57.8% and 54.2%. In the 95 matched-speed cases where all four rhythms paid
+for 30 preparations, the traveling and synchronous rates were 52.2% and
+53.5%. For the opened sham warnings in the uncapped run, alert-driven
+preparation cleared 11.9 ticks after expected onset under the traveling
+schedule and 8.6 ticks under synchrony. All scheduled work was served.
+
 ## Layout
 
 | Module | Role |
