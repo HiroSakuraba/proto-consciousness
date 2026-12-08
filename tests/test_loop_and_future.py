@@ -74,7 +74,8 @@ def test_workspace_hook_is_empty_and_later_stages_are_not_implemented():
     assert status["B"] == "implemented"
     assert status["H"] == "documentation_only"
     assert status["C"] == "implemented"
-    for stage in "DEFG":
+    assert status["D"] == "implemented"
+    for stage in "EFG":
         assert status[stage] == "deferred"
 
 
@@ -92,6 +93,8 @@ def test_runner_lists_every_pass_condition():
         "before local distress",
         "opacity ablation",
         "untrained combined constraint",
+        "matching initial errors",
+        "correlated brownout",
         "Welfare log",
         "H. Theory-specific",
     ):

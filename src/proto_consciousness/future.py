@@ -23,7 +23,7 @@ STAGES: tuple[StageSpec, ...] = (
     StageSpec("A", "One loop", "implemented", "Single unit, two-cause arena, energy ledger, bounded g, Bayesian table, hand-written policy."),
     StageSpec("B", "Collective inference", "implemented", "Complementary probes, 8-unit lattice, communication cost, residual monitor."),
     StageSpec("C", "Anticipation, body, and repair", "implemented", "Slow regional states, both couplings, delayed shortages, mutable links, opacity ablation."),
-    StageSpec("D", "Organism as a target of inference", "deferred", "Randomized faults, correlated brownouts, diagnostic actions."),
+    StageSpec("D", "Organism as a target of inference", "implemented", "Diagnostic probes, learned fault likelihoods, correlated brownouts, abstention."),
     StageSpec("E", "Collective attention", "deferred", "One-slot workspace, delayed relays, priority against R_local."),
     StageSpec("F", "Flexible access", "deferred", "Bound records, rehearsal, query interface, attention model."),
     StageSpec("G", "Growth", "deferred", "Same rules at 8, 32, and 128 units. Welfare review before scaling past 32."),
