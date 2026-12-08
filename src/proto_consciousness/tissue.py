@@ -7,9 +7,7 @@ from math import isfinite
 from typing import ClassVar
 
 from .adaptive_relay import edge, seed_ring
-from .embodied_study import (
-    BASE_COSTS, HOP_ENERGY, INITIAL_RESERVE, SIZE, Body, region,
-)
+from .embodied_study import BASE_COSTS, HOP_ENERGY, INITIAL_RESERVE, SIZE, Body
 from .physics import debit
 
 REGION_SIZE = SIZE // 2
@@ -93,35 +91,41 @@ class Tissue(Body):
     node_low: float = field(default=NODE_CAP, init=False)
     site_distress: int = field(default=0, init=False)
     turnover: tuple[int, ...] = ()
+    starting_donor: tuple[int, float] | None = None
 
     def __post_init__(self) -> None:
-        self.scaffold = seed_ring(SIZE)
-        self.node_reserves = [INITIAL_RESERVE / REGION_SIZE] * SIZE
+        self._configure_energy_budget()
+        size = self.network.size
+        half = size // 2
+        if half < 4 or not (0 <= self.site < size and 0 <= self.witness < size):
+            raise ValueError("Local tissue needs two regions of at least four nodes and valid sensing sites")
+        self.scaffold = seed_ring(size)
+        self.node_reserves = [INITIAL_RESERVE / REGION_SIZE] * size
         self._redistribute_starting_energy()
-        self.inflow_local = [2.3 / REGION_SIZE] * SIZE
+        self.inflow_local = [2.3 / REGION_SIZE] * size
         metabolism = self.physiology.metabolism
-        fuel = min(metabolism.fuel_per_cell, self.source / SIZE) if metabolism is not None else 0.0
-        self.metabolic_fuel = [fuel] * SIZE
-        self.production_rate = [metabolism.rate if metabolism is not None else 0.0] * SIZE
-        self.source -= fuel * SIZE
-        self.baseline_contacts = [[] for _ in range(SIZE)]
+        fuel = min(metabolism.fuel_per_cell, self.source / size) if metabolism is not None else 0.0
+        self.metabolic_fuel = [fuel] * size
+        self.production_rate = [metabolism.rate if metabolism is not None else 0.0] * size
+        self.source -= fuel * size
+        self.baseline_contacts = [[] for _ in range(size)]
         for a, b in sorted(self.scaffold):
-            if region(a) == region(b):
+            if self.patch_of(a) == self.patch_of(b):
                 self.baseline_contacts[a].append(b)
                 self.baseline_contacts[b].append(a)
         self.full_upkeep = {
             link: self.upkeep_rate * self.network.distance(*link) / 2 for link in self.network.links
         }
-        self.base_upkeep = [0.0] * SIZE
+        self.base_upkeep = [0.0] * size
         for link, drain in self.full_upkeep.items():
             weight = SLEEP_FRACTION if self.physiology.sleep and link not in self.scaffold else 1.0
             for node in link:
                 self.base_upkeep[node] += drain * weight
         self.current_forecast = [
-            self.inflow_local[node] - BASAL - self.base_upkeep[node] for node in range(SIZE)
+            self.inflow_local[node] - BASAL - self.base_upkeep[node] for node in range(size)
         ]
         if self.declining:
-            for node in range(self.patient * REGION_SIZE, (self.patient + 1) * REGION_SIZE):
+            for node in range(self.patient * half, (self.patient + 1) * half):
                 self.current_forecast[node] += (0.18 - 2.3) / REGION_SIZE
         if self.network.failed is not None:
             self._take_offline(self.network.failed)
@@ -132,10 +136,16 @@ class Tissue(Body):
         # The preassigned diagnostic site and witness begin with larger stores,
         # funded by their own region's original 24 units.
         roles = {self.site: 4.6, self.witness: 3.8}
+        if self.starting_donor is not None:
+            donor, reserve = self.starting_donor
+            if not (0 <= donor < self.network.size and 0 <= reserve <= NODE_CAP):
+                raise ValueError("The starting donor allocation needs a valid node and reserve")
+            roles[donor] = max(roles.get(donor, 0.0), reserve)
+        half = self.network.size // 2
         for patch in range(2):
-            nodes = range(patch * REGION_SIZE, (patch + 1) * REGION_SIZE)
+            nodes = range(patch * half, (patch + 1) * half)
             assigned = {node: roles[node] for node in nodes if node in roles}
-            reserve = (INITIAL_RESERVE - sum(assigned.values())) / (REGION_SIZE - len(assigned))
+            reserve = (self.reserves[patch] - sum(assigned.values())) / (half - len(assigned))
             for node in nodes:
                 self.node_reserves[node] = assigned.get(node, reserve)
 
@@ -346,8 +356,9 @@ class Tissue(Body):
         return cost
 
     def _summarize_reserves(self) -> None:
-        self.reserves[0] = sum(self.node_reserves[:REGION_SIZE])
-        self.reserves[1] = sum(self.node_reserves[REGION_SIZE:])
+        half = self.network.size // 2
+        self.reserves[0] = sum(self.node_reserves[:half])
+        self.reserves[1] = sum(self.node_reserves[half:])
 
     def _settle_medium(self) -> None:
         pass
@@ -359,10 +370,11 @@ class Tissue(Body):
             self.replace_nodes(self.turnover)
         upkeep = self._upkeep_now()
         metabolism = self.physiology.metabolism
+        half = self.network.size // 2
         for node, charge in enumerate(upkeep):
             if node == self.network.failed:
                 continue
-            patch = region(node)
+            patch = node >= half
             before = self.node_reserves[node]
             rest = node in self.prepared or (node == self.site and conserving)
             basal = BASAL * (0.36 if rest else 1)
@@ -385,11 +397,11 @@ class Tissue(Body):
         self._summarize_reserves()
         self.lowest = min(self.lowest, *self.reserves)
         for patch, reserve in enumerate(self.reserves):
-            self.distress[patch] += int(reserve < NODE_ALARM * REGION_SIZE)
+            self.distress[patch] += int(reserve < NODE_ALARM * half)
         for node, reserve in enumerate(self.node_reserves):
             if node != self.network.failed:
                 self.node_low = min(self.node_low, reserve)
-                self.node_distress[region(node)] += int(reserve < NODE_ALARM)
+                self.node_distress[node >= half] += int(reserve < NODE_ALARM)
         self.site_distress += int(self.node_reserves[self.site] < NODE_ALARM)
 
     @property
@@ -400,4 +412,4 @@ class Tissue(Body):
     def energy_error(self) -> float:
         accounted = (sum(self.node_reserves) + sum(self.metabolic_fuel) + self.source
                      + self.dissipated + self.energy_in_transit)
-        return abs(accounted - (2 * INITIAL_RESERVE + 160.0))
+        return abs(accounted - self.initial_energy)

@@ -7,8 +7,7 @@ from math import ceil, exp, isfinite
 from random import Random
 from typing import Callable
 
-from .adaptive_relay import distance
-from .embodied_study import ROUTE_LEG, SIZE, region
+from .embodied_study import ROUTE_LEG
 from .tissue import NODE_ALARM, NODE_CAP, Tissue
 
 
@@ -102,15 +101,15 @@ class VesicleChannel:
     ) -> int | None:
         if not isfinite(energy) or energy < 0:
             raise ValueError("Vesicle cargo must be finite and nonnegative")
-        if not (0 <= source < SIZE and 0 <= recipient < SIZE):
+        if not (0 <= source < body.network.size and 0 <= recipient < body.network.size):
             raise ValueError("Vesicle endpoints must belong to the arena")
-        organism = region(source)
-        if region(recipient) == organism or recipient in body.network.neighbors[source]:
+        organism = body.patch_of(source)
+        if body.patch_of(recipient) == organism or recipient in body.network.neighbors[source]:
             return None
         if body.tick - self.last_release.get(organism, -self.rule.cooldown) < self.rule.cooldown:
             self.cooldown_blocked += 1
             return None
-        span = distance(SIZE, source, recipient)
+        span = body.network.distance(source, recipient)
         cost = 0.10 + 0.012 * span
         spare = body.node_reserves[source] - NODE_ALARM - cost
         cargo = max(0.0, min(spare, energy, self.rule.payload_limit))
@@ -191,7 +190,7 @@ class VesicleTissue(Tissue):
     refused_uptake_cost: int = field(default=0, init=False)
 
     def can_release_between(self, source: int, target: int) -> bool:
-        return region(source) != region(target) and target not in self.network.neighbors[source]
+        return self.patch_of(source) != self.patch_of(target) and target not in self.network.neighbors[source]
 
     def accepts(self, offer: Offer) -> bool:
         if not self.permit_intake or offer.recipient not in (self.site, self.witness):
@@ -263,7 +262,7 @@ class VesicleTissue(Tissue):
         energy, floor, times, costs = super().forecast(site, witness)
         if not self.can_release_between(site, witness):
             return energy, floor, times, costs
-        span = distance(SIZE, site, witness)
+        span = self.network.distance(site, witness)
         one_way = self.channel.delay(span) + 1
         roundtrip = 2 * one_way + 1
         cost = 0.10 + 0.012 * span + self.channel.rule.uptake_cost
@@ -278,7 +277,7 @@ class VesicleTissue(Tissue):
         if probe in (1, 2) or not self.can_release_between(site, witness):
             return super().evidence_delivery_probability(probe, site, witness)
         # A remote probe needs an accepted request and a separate accepted reply.
-        encounter = self.channel.encounter_probability(distance(SIZE, site, witness))
+        encounter = self.channel.encounter_probability(self.network.distance(site, witness))
         return 0.85 * encounter * encounter
 
     @property

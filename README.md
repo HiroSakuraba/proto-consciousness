@@ -325,6 +325,37 @@ change only the recipient's production rate while preserving its starting
 stores and the sender's physiology. The output counts sufficient-supply
 refusals separately from late arrivals and insufficient unpacking funds.
 
+#### Four 512-node stress runs
+
+```bash
+python -m proto_consciousness.scale_study --size 512 --with-32-control --seeds 4 --epochs 6 --pairs 30 --cue-cases 8 --jobs 4 > proto-consciousness-512-results.json
+python scripts/visualize_scale.py proto-consciousness-512-results.json proto-consciousness-512.html
+```
+
+The visualization requires Matplotlib. It includes an interactive warning
+heatmap, one actual learned topology, and repair rates broken out by distance
+and seed. The [full result data](docs/experiments/proto-consciousness-512-results.json.gz)
+includes the four independently learned networks' summary statistics and a
+matched 32-node test at the near distances.
+
+Each 512-node run starts with two regions of 256 cells. Per-cell resources,
+wire costs, packet speed and loss, the warning load, and the diagnostic deadline
+stay fixed. The wider ring increases the physical separation in node units.
+The experiment separately extends packet lifetime from 9 to 64 ticks and funds
+a release site with 3.2 reserve units by redistributing energy within its own
+region. Those controls leave packet speed and distance-dependent loss unchanged.
+
+- At distance 8 with 12 ticks of lead, 13 of 24 true-warning packets reached
+  their intended recipient. All 24 recipients could handle the load locally.
+- At distance 32 with 48 ticks of lead, native packets reached 0 of 24
+  recipients. Extending lifetime reached 3 of 24. At 64, funding let every
+  sender launch, but there were zero encounters in that cell. At 128 there
+  was one encounter out of 24 and zero protected recipients.
+- In wide diagnosis trials, local metabolism restored motion in 65.8% of cases
+  using local probes alone, compared with 45.8% using local probes without
+  production. Allowing packets matched the local-probe rate. Wide diagnostic
+  trials delivered zero remote readings.
+
 ## Layout
 
 | Module | Role |

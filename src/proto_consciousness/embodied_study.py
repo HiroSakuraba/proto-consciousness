@@ -14,6 +14,7 @@ import numpy as np
 
 from .adaptive_relay import Adaptation, Delivery, Network, distance, route_incident, seed_ring
 from .adaptive_study import randomized_links
+from .contract import MAX_UPTAKE
 from .physics import debit, take_up
 from .stage_c import ALARM_E
 from .stage_d import LikelihoodTable, commit_label
@@ -35,8 +36,8 @@ BASE_COSTS = (1.6, 1.2, 0.8)
 SENSOR_ERRORS = ((0.07, 0.04), (0.21, 0.14), (0.27, 0.13))
 
 
-def region(node: int) -> int:
-    return node // (SIZE // 2)
+def region(node: int, size: int = SIZE) -> int:
+    return node // (size // 2)
 
 
 @dataclass(frozen=True)
@@ -90,21 +91,38 @@ class Body:
     deliveries: list[Delivery] = field(default_factory=list)
     patch_wire: list[float] = field(init=False)
     sensed_trend: float = field(init=False)
+    initial_energy: float = field(init=False)
+    size_ratio: float = field(init=False)
+
+    def _configure_energy_budget(self) -> None:
+        if self.network.size < 4 or self.network.size % 2:
+            raise ValueError("The embodied study needs two equal regions of at least two nodes")
+        self.size_ratio = self.network.size / SIZE
+        self.source *= self.size_ratio
+        self.reserves = [energy * self.size_ratio for energy in self.reserves]
+        self.lowest *= self.size_ratio
+        self.initial_energy = sum(self.reserves) + self.source
+
+    def patch_of(self, node: int) -> int:
+        return region(node, self.network.size)
 
     def __post_init__(self) -> None:
+        self._configure_energy_budget()
         self.patch_wire = [
-            sum(self.network.wire_at(node) for node in range(SIZE) if region(node) == patch) / 2
+            sum(self.network.wire_at(node) for node in range(self.network.size) if self.patch_of(node) == patch) / 2
             for patch in range(2)
         ]
         # Initialize from two pre-incident reserve readings at identical current reserves.
-        previous = INITIAL_RESERVE - (self.inflow(self.patient) - 1.25 - self.upkeep(self.patient))
-        self.sensed_trend = INITIAL_RESERVE - previous
+        reserve = self.reserves[self.patient]
+        previous = reserve - (self.inflow(self.patient) - 1.25 * self.size_ratio - self.upkeep(self.patient))
+        self.sensed_trend = reserve - previous
 
     def upkeep(self, patch: int) -> float:
         return self.upkeep_rate * self.patch_wire[patch]
 
     def inflow(self, patch: int) -> float:
-        return 0.18 if patch == self.patient and self.declining and self.tick <= 9 else 2.3
+        inflow = 0.18 if patch == self.patient and self.declining and self.tick <= 9 else 2.3
+        return inflow * self.size_ratio
 
     def pay(self, patch: int, amount: float, *, active: bool = False) -> bool:
         if active and self.reserves[patch] < amount:
@@ -116,7 +134,7 @@ class Body:
         return True
 
     def pay_at(self, node: int, amount: float) -> bool:
-        return self.pay(region(node), amount, active=True)
+        return self.pay(self.patch_of(node), amount, active=True)
 
     def authorize_hop(self, source: int, target: int, cost: int) -> bool:
         return self.pay_at(source, HOP_ENERGY * cost)
@@ -128,12 +146,13 @@ class Body:
         return False
 
     def forecast(self, site: int, witness: int) -> tuple[float, float, tuple[int, ...], tuple[float, ...]]:
-        span = distance(SIZE, site, witness)
+        span = self.network.distance(site, witness)
         direct = witness in self.network.neighbors[site]
         remote_ticks = 3 if direct else 1 + 2 * min(4, span)
         hop_estimate = 1 if direct else remote_ticks // 2
         remote_cost = HOP_ENERGY * (8 * hop_estimate + span)
-        return self.reserves[self.patient], ALARM_E + 1, (remote_ticks, 1, 1), (remote_cost, *BASE_COSTS[1:])
+        floor = ALARM_E * self.size_ratio + 1
+        return self.reserves[self.patient], floor, (remote_ticks, 1, 1), (remote_cost, *BASE_COSTS[1:])
 
     def evidence_delivery_probability(self, probe: int, site: int, witness: int) -> float:
         return 1.0
@@ -145,18 +164,20 @@ class Body:
         self.tick += 1
         for patch in range(2):
             before = self.reserves[patch]
-            basal = 0.45 if patch == self.patient and conserving else 1.25
+            basal = (0.45 if patch == self.patient and conserving else 1.25) * self.size_ratio
             self.pay(patch, basal)
             # Both endpoints contribute to upkeep, including idle links.
             self.pay(patch, self.upkeep(patch))
-            intake = min(self.inflow(patch), 36.0 - self.reserves[patch])
-            self.reserves[patch], self.source, _ = take_up(self.reserves[patch], self.source, intake)
+            intake = min(self.inflow(patch), 36.0 * self.size_ratio - self.reserves[patch])
+            self.reserves[patch], self.source, _ = take_up(
+                self.reserves[patch], self.source, intake, cap=MAX_UPTAKE * self.size_ratio,
+            )
             if patch == self.patient:
                 # Compare readings across a physiological tick and subtract the
                 # known saving from conserving. Packets and probes are debited
                 # between these readings, so they do not masquerade as a supply trend.
-                self.sensed_trend = self.reserves[patch] - before - (1.25 - basal)
-            self.distress[patch] += int(self.reserves[patch] < ALARM_E)
+                self.sensed_trend = self.reserves[patch] - before - (1.25 * self.size_ratio - basal)
+            self.distress[patch] += int(self.reserves[patch] < ALARM_E * self.size_ratio)
         self.lowest = min(self.lowest, *self.reserves)
 
     def send(
@@ -183,7 +204,7 @@ class Body:
 
     @property
     def energy_error(self) -> float:
-        return abs(sum(self.reserves) + self.source + self.dissipated - (2 * INITIAL_RESERVE + 160.0))
+        return abs(sum(self.reserves) + self.source + self.dissipated - self.initial_energy)
 
 
 @dataclass(frozen=True)
@@ -293,7 +314,7 @@ def run_trial(
     upkeep_rate: float = WIRE_UPKEEP, body: Body | None = None, remote_enabled: bool = True,
 ) -> Trial:
     if body is None:
-        body = Body(network, region(incident.site), incident.declining, upkeep_rate)
+        body = Body(network, region(incident.site, network.size), incident.declining, upkeep_rate)
     world = World(*(incident.cause == i for i in range(3)))
     assert not world.can_move()  # Every cause produces the same initial shortfall.
     prob = np.full(3, 1 / 3)
@@ -344,8 +365,8 @@ def run_trial(
         remote_route_repaired=any(delivery.repair_ticks for delivery in body.deliveries),
         failed_or_repair_hops=sum(delivery.traffic.failures + delivery.traffic.backtracks
                                   for delivery in body.deliveries),
-        interregion=region(incident.site) != region(incident.witness),
-        witness_distance=distance(SIZE, incident.site, incident.witness),
+        interregion=body.patch_of(incident.site) != body.patch_of(incident.witness),
+        witness_distance=network.distance(incident.site, incident.witness),
         first_action=first_action,
         brier=float(np.sum((prob - target) ** 2)),
         energy_error=body.energy_error,
@@ -353,17 +374,20 @@ def run_trial(
     )
 
 
-def training_sites(seed: int) -> list[tuple[int, int]]:
+def training_sites(seed: int, size: int = SIZE) -> list[tuple[int, int]]:
     rng = Random(seed)
-    return [(site, (site + rng.choice((-1, 1)) * rng.choice((3, 4, 6, 8, 10, 13))) % SIZE)
-            for site in range(0, SIZE // 2, 2) for _ in range(3)]
+    distances = (3, 4, 6, 8, 10, 13)
+    if size > SIZE:
+        distances += (size // 16, size // 8, size // 4)
+    return [(site, (site + rng.choice((-1, 1)) * rng.choice(distances)) % size)
+            for site in range(0, size // 2, max(2, size // 64)) for _ in range(3)]
 
 
-def acquire(seed: int, epochs: int) -> tuple[Adaptation, LikelihoodTable, int]:
-    network = Network(SIZE, seed_ring(SIZE))
+def acquire(seed: int, epochs: int, *, size: int = SIZE) -> tuple[Adaptation, LikelihoodTable, int]:
+    network = Network(size, seed_ring(size))
     adaptation = Adaptation(network, 0.18, False, explore=True, exploration_rng=Random(seed + 300))
     table = base_model()
-    sites = training_sites(seed)
+    sites = training_sites(seed, size)
     regional_use = Counter()
     for epoch in range(epochs):
         deliveries = []
@@ -371,7 +395,7 @@ def acquire(seed: int, epochs: int) -> tuple[Adaptation, LikelihoodTable, int]:
             for cause in range(3):
                 probe = (index + epoch + cause) % 3
                 incident = Incident(seed * 10000 + epoch * 100 + index * 3 + cause, site, witness, cause, False)
-                body = Body(network, region(site), False)
+                body = Body(network, region(site, size), False)
                 world = World(*(cause == i for i in range(3)))
                 reading = take_reading(body, incident, world, probe, 1, training=True)
                 if reading is not None:
@@ -381,7 +405,7 @@ def acquire(seed: int, epochs: int) -> tuple[Adaptation, LikelihoodTable, int]:
             for path in delivery.acknowledged:
                 regional_use.update(path[1:-1])
         adaptation.update(deliveries, epoch)
-    gateway = max(range(SIZE), key=lambda node: (regional_use[node], len(network.neighbors[node]), -node))
+    gateway = max(range(size), key=lambda node: (regional_use[node], len(network.neighbors[node]), -node))
     return adaptation, table, gateway
 
 
