@@ -99,6 +99,7 @@ class Journey:
     timeout: int = 0
     no_reply_from: int | None = None
     first_failure: int | None = None
+    power_waits: Counter[Edge] = field(default_factory=Counter)
 
 
 @dataclass
@@ -114,6 +115,8 @@ class Traffic:
     backtracks: int = 0
     acknowledgments: int = 0
     cost: int = 0
+    power_waits: int = 0
+    power_reroutes: int = 0
 
     @property
     def hops(self) -> int:
@@ -127,6 +130,7 @@ class Delivery:
     traffic: Traffic = field(default_factory=Traffic)
     repair_ticks: list[int] = field(default_factory=list)
     interrupted: int = 0
+    paths: list[tuple[int, ...]] = field(default_factory=list)
 
 
 def route_incident(
@@ -138,9 +142,11 @@ def route_incident(
     hop_budget: int,
     cost_budget: int,
     excluded_link: Edge | None = None,
-    authorize_hop: Callable[[int, int], bool] | None = None,
+    authorize_hop: Callable[[int, int, int], bool] | None = None,
     advance_tick: Callable[[], None] | None = None,
     acknowledge: bool = True,
+    allow_link: Callable[[int, int], bool] | None = None,
+    retry_power_after: int | None = None,
 ) -> Delivery:
     """Route using local neighbors. An unanswered send exposes the failed neighbor.
 
@@ -166,13 +172,19 @@ def route_incident(
             advance_tick()
         used: set[Edge] = set()
 
-        def charge(source: int, target: int, kind: str) -> bool:
+        def charge(source: int, target: int, kind: str, journey: Journey | None = None) -> bool:
             direction = source, target
             cost = FORWARD_BASE_COST + network.distance(source, target)
             traffic = result.traffic
             if direction in used or traffic.hops >= hop_budget or traffic.cost + cost > cost_budget:
                 return False
-            if authorize_hop is not None and not authorize_hop(source, cost):
+            if allow_link is not None and not allow_link(source, target):
+                return False
+            if authorize_hop is not None and not authorize_hop(source, target, cost):
+                if retry_power_after is not None:
+                    traffic.power_waits += 1
+                    if journey is not None:
+                        journey.power_waits[direction] += 1
                 return False
             used.add(direction)
             traffic.cost += cost
@@ -195,8 +207,15 @@ def route_incident(
                 continue
 
             candidates = network.neighbors[current] - journey.visited - unavailable
+            if allow_link is not None:
+                candidates = {node for node in candidates if allow_link(current, node)}
             if excluded_link is not None and current in excluded_link:
                 candidates.difference_update(excluded_link)
+            if candidates and retry_power_after is not None:
+                available = {node for node in candidates if journey.power_waits[current, node] < retry_power_after}
+                if available and available != candidates:
+                    result.traffic.power_reroutes += 1
+                    candidates = available
             backtracking = not candidates
             if backtracking:
                 if len(journey.path) == 1:
@@ -209,7 +228,7 @@ def route_incident(
                     else min(candidates, key=lambda node: (destination_distances[node], node))
                 )
             kind = "failures" if target == network.failed else "backtracks" if backtracking else "forwards"
-            if not charge(current, target, kind):
+            if not charge(current, target, kind, journey):
                 pending.append(journey)
                 continue
 
@@ -228,6 +247,7 @@ def route_incident(
                 journey.path.append(target)
                 if target == destination:
                     result.observations.append(journey.observation)
+                    result.paths.append(tuple(journey.path))
                     if acknowledge:
                         acknowledgments.append(Acknowledgment(tuple(journey.path), len(journey.path) - 1))
                     if journey.first_failure is not None:

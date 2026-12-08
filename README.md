@@ -196,6 +196,61 @@ evidence acquisition and repair under a reserve constraint. Testing whether
 regions maintain their own boundaries requires local transfer, activation,
 and repair rules and separate boundary interventions.
 
+#### Local tissue and advance-warning experiment
+
+```bash
+python -m proto_consciousness.tissue_study --seeds 20 --pairs 96 --epochs 8 --cue-cases 12 > ramstead-local-tissue-results.json
+```
+
+The local body starts with the same 48 units of reserve as the pooled control.
+Sensing and repair sites start with larger local stores funded within those
+reserves. The remaining tissue can offer energy to an adjacent cell on the
+same side of the candidate boundary. A donor locks its contribution above a
+reserve floor, pays for the transfer, and delivers it one tick later. The
+energy ledger includes stock in transit and environmental uptake.
+
+The backbone stays available. Mature shortcuts can sleep, with 12% standby
+upkeep. Waking costs energy at both ends and takes a tick. A blocked sender
+tries a different neighbor after repeated power refusals. Each endpoint pays a
+share of a working hop. The diagnostic policy can pay to steer the distant
+observer into a more informative view for a short time. It estimates both the
+value of the possible reading and the local energy left after acting. A site
+with a diagnosis can conserve and wait for local energy to fund a repair.
+
+The diagnostic sweep reuses the same incidents and per-probe draws across
+paired controls. It compares the prior pooled body with the local body, the
+local body with awake shortcuts, sharing disabled, the view held fixed, or
+the reserve trend clamped, plus the ring and wire-matched random layouts.
+The graphs and the original probe calibration are acquired with the previous
+training protocol. This isolates the switch in physiology at evaluation time.
+
+The advance-warning test places the cue across the region boundary, with
+distance and available lead time independently set to 4, 8, or 12. A
+recipient can conserve, open its intake, and request extra local energy before
+the scheduled load. The outcome requires serving the load while staying above
+its local reserve floor. Controls include the same packet with preparation
+disabled, withholding the cue, clamping all cross-boundary traffic, removing
+the strongest training relay, and replacing eight ordinary nodes at tick two.
+Sham cues measure wasted preparation. The boundary remains a candidate
+partition given by the arena. The clamp tests causal mediation by that
+interface, and the turnover tests whether usable gateways persist or reroute.
+
+In the 20-seed rerun after moving demand, the pooled body diagnosed 73.7%
+correctly and restored motion in 73.7% of trials. The local body diagnosed
+50.5% correctly and restored motion in 28.9%. Within the local body, sleeping
+shortcuts cut average upkeep from 38.95 to 10.33 energy units and improved
+restoration from 20.3% to 28.9%. Sensor steering yielded a reading in 1.1% of
+trials, with essentially the same restoration rate as the fixed-view arm.
+
+Advance warning plus preparation kept the site above its reserve floor in
+20.6% of true-load trials, compared with 0% when preparation was disabled.
+At 12 ticks of lead time, protection was 91.7%, 42.8%, and 12.8% at distances
+4, 8, and 12. Warning traffic spent local energy. Across the full sweep,
+no-cue sites always served the imposed load but ended below the floor, while
+some warned sites could not serve the whole load. With the boundary clamped,
+the recipient's pre-load reserve matched the no-cue control in all 2,160
+paired true and sham cases.
+
 ## Layout
 
 | Module | Role |

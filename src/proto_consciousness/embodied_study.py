@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field, replace
 import json
 from random import Random
 from statistics import mean
-from typing import Callable
+from typing import Callable, ClassVar
 
 import numpy as np
 
@@ -66,14 +66,15 @@ class World:
         else:
             self.drive_link_down = False  # switch to the backup drive channel
 
-    def read(self, probe: int, draw: float) -> int:
+    def read(self, probe: int, draw: float, *, steered: bool = False) -> int:
         positive = (self.blocked, self.weak, self.drive_link_down)[probe]
-        false_positive, miss = SENSOR_ERRORS[probe]
+        false_positive, miss = (0.025, 0.015) if steered else SENSOR_ERRORS[probe]
         return int(draw >= (1.0 - miss if positive else false_positive))
 
 
 @dataclass
 class Body:
+    retry_power_after: ClassVar[int | None] = None
     network: Network
     patient: int
     declining: bool
@@ -114,6 +115,32 @@ class Body:
             self.active_energy += paid
         return True
 
+    def pay_at(self, node: int, amount: float) -> bool:
+        return self.pay(region(node), amount, active=True)
+
+    def authorize_hop(self, source: int, target: int, cost: int) -> bool:
+        return self.pay_at(source, HOP_ENERGY * cost)
+
+    def open_view(self, node: int) -> bool:
+        return False
+
+    def view_is_open(self, node: int) -> bool:
+        return False
+
+    def forecast(self, site: int, witness: int) -> tuple[float, float, tuple[int, ...], tuple[float, ...]]:
+        span = distance(SIZE, site, witness)
+        direct = witness in self.network.neighbors[site]
+        remote_ticks = 3 if direct else 1 + 2 * min(4, span)
+        hop_estimate = 1 if direct else remote_ticks // 2
+        remote_cost = HOP_ENERGY * (8 * hop_estimate + span)
+        return self.reserves[self.patient], ALARM_E + 1, (remote_ticks, 1, 1), (remote_cost, *BASE_COSTS[1:])
+
+    def evidence_delivery_probability(self, probe: int, site: int, witness: int) -> float:
+        return 1.0
+
+    def fund_repair(self, site: int, amount: float, deadline: int) -> bool:
+        return self.pay_at(site, amount)
+
     def advance(self, *, conserving: bool = False) -> None:
         self.tick += 1
         for patch in range(2):
@@ -133,17 +160,18 @@ class Body:
         self.lowest = min(self.lowest, *self.reserves)
 
     def send(
-        self, source: int, target: int, probe: str, symbol: str, deadline: int, *, training: bool
+        self, source: int, target: int, probe: str, symbol: str, deadline: int, *, training: bool,
+        leg_limit: int = ROUTE_LEG, crossing: Callable[[int, int], bool] | None = None,
     ) -> bool:
-        ticks = min(ROUTE_LEG, deadline - self.tick)
+        ticks = min(leg_limit, deadline - self.tick)
         if ticks <= 0:
             return False
         start = self.tick
         delivery = route_incident(
             self.network, target, (Observation(len(self.deliveries), source, probe, symbol),),
             deadline=ticks, hop_budget=HOP_LIMIT, cost_budget=420, acknowledge=training,
-            authorize_hop=lambda node, cost: self.pay(region(node), HOP_ENERGY * cost, active=True),
-            advance_tick=self.advance,
+            authorize_hop=self.authorize_hop, advance_tick=self.advance, allow_link=crossing,
+            retry_power_after=self.retry_power_after,
         )
         self.deliveries.append(delivery)
         self.traffic_cost += delivery.traffic.cost
@@ -178,6 +206,7 @@ class Trial:
     first_action: str
     brier: float
     energy_error: float
+    steered_observation: bool = False
 
 
 def base_model() -> LikelihoodTable:
@@ -204,20 +233,25 @@ def draw_for(incident: Incident, probe: int, count: int) -> float:
 def take_reading(
     body: Body, incident: Incident, world: World, probe: int, count: int, *, training: bool
 ) -> int | None:
-    if probe == 0:
+    if probe in (0, 3):
+        steered = probe == 3
         if not body.send(incident.site, incident.witness, "watch", "shortfall", DEADLINE, training=training):
             return None
-        if not body.pay(region(incident.witness), BASE_COSTS[probe], active=True):
+        if steered and not body.open_view(incident.witness):
+            return None
+        if not body.pay_at(incident.witness, BASE_COSTS[0]):
             return None
         body.advance()
-        reading = world.read(probe, draw_for(incident, probe, count))
+        if steered and not body.view_is_open(incident.witness):
+            return None
+        reading = world.read(0, draw_for(incident, probe, count), steered=steered)
         if not body.send(
-            incident.witness, incident.site, PROBES[probe], READINGS[probe][reading],
+            incident.witness, incident.site, PROBES[0], READINGS[0][reading],
             DEADLINE, training=training,
         ):
             return None
         return reading
-    if body.pay(body.patient, BASE_COSTS[probe], active=True):
+    if body.pay_at(incident.site, BASE_COSTS[probe]):
         body.advance()
         return world.read(probe, draw_for(incident, probe, count))
     body.advance(conserving=True)
@@ -237,21 +271,16 @@ def choose_probe(
     # The present reserve is identical for both trends at onset. The earlier
     # reserve samples imply the slope; the clamp removes just its forecast term.
     slope = 0.0 if clamp else min(0.0, body.sensed_trend)
-    span = distance(SIZE, site, witness)
-    directly_connected = witness in body.network.neighbors[site]
-    remote_ticks = 3 if directly_connected else 1 + 2 * min(4, span)
-    remote_cost = 2 * HOP_ENERGY * (8 + span) if directly_connected else 2 * HOP_ENERGY * (8 * (remote_ticks // 2) + span)
-    durations = (remote_ticks, 1, 1)
-    costs = (remote_cost / 2, BASE_COSTS[1], BASE_COSTS[2])
-    reserve = body.reserves[body.patient]
+    reserve, floor, durations, costs = body.forecast(site, witness)
     scores = {}
-    for index, (duration, cost) in enumerate(zip(durations, costs, strict=True)):
+    for index, (duration, cost, outcomes) in enumerate(zip(durations, costs, model, strict=True)):
         predicted = reserve - cost + duration * slope
-        if attempts[index] >= (1 if index == 0 else 3) or body.tick + duration >= DEADLINE:
+        if attempts[index] >= (1 if index in (0, 3) else 3) or body.tick + duration >= DEADLINE:
             continue
-        if predicted < ALARM_E + 1:
+        if predicted < floor:
             continue
-        scores[index] = probe_value(prob, model[index]) - 0.008 * duration - 0.012 * cost
+        success = body.evidence_delivery_probability(index, site, witness)
+        scores[index] = success * probe_value(prob, outcomes) - 0.008 * duration - 0.012 * cost
     if not scores:
         return None
     return max(scores, key=scores.__getitem__)
@@ -259,21 +288,23 @@ def choose_probe(
 
 def run_trial(
     incident: Incident, network: Network, model: np.ndarray, *, clamp: bool = False,
-    upkeep_rate: float = WIRE_UPKEEP,
+    upkeep_rate: float = WIRE_UPKEEP, body: Body | None = None,
 ) -> Trial:
-    body = Body(network, region(incident.site), incident.declining, upkeep_rate)
+    if body is None:
+        body = Body(network, region(incident.site), incident.declining, upkeep_rate)
     world = World(*(incident.cause == i for i in range(3)))
     assert not world.can_move()  # Every cause produces the same initial shortfall.
     prob = np.full(3, 1 / 3)
-    attempts = [0, 0, 0]
+    attempts = [0] * len(model)
     diagnosis = None
     recovered = None
     remote_read = False
+    steered_observation = False
     first_action = ""
     while body.tick < DEADLINE - 1:
         probe = choose_probe(body, incident.site, incident.witness, prob, model, attempts, clamp=clamp)
         if not first_action:
-            first_action = "conserve" if probe is None else PROBES[probe]
+            first_action = "conserve" if probe is None else (*PROBES, "steer_view")[probe]
         if probe is None:
             body.advance(conserving=True)
             continue
@@ -281,14 +312,15 @@ def run_trial(
         reading = take_reading(body, incident, world, probe, attempts[probe], training=False)
         if reading is None:
             continue
-        remote_read |= probe == 0
+        remote_read |= probe in (0, 3)
+        steered_observation |= probe == 3
         prob *= model[probe, reading]
         prob /= prob.sum()
         diagnosis = commit_label(prob, CAUSES)
         if diagnosis is not None:
             break
 
-    if diagnosis is not None and body.tick < DEADLINE and body.pay(body.patient, 2.4, active=True):
+    if diagnosis is not None and body.tick < DEADLINE and body.fund_repair(incident.site, 2.4, DEADLINE):
         world.repair(CAUSES.index(diagnosis))
         body.advance()
         if world.can_move():
@@ -314,6 +346,7 @@ def run_trial(
         first_action=first_action,
         brier=float(np.sum((prob - target) ** 2)),
         energy_error=body.energy_error,
+        steered_observation=steered_observation,
     )
 
 
