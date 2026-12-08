@@ -433,6 +433,114 @@ for 30 preparations, the traveling and synchronous rates were 52.2% and
 preparation cleared 11.9 ticks after expected onset under the traveling
 schedule and 8.6 ticks under synchrony. All scheduled work was served.
 
+#### Conditioning with fixed tissue rules
+
+```bash
+python -m proto_consciousness.conditioning_study --size 512 1024 --seeds 16 --blocks 4 --jobs 7 > conditioning-results.json
+```
+
+Two copies of the two-sheet tissue stay alive through sixteen training windows.
+Each sees the same eight spreading shortages and eight neutral packet attempts.
+One receives a cue attempt eight ticks before every shortage. The control gets
+the same cue and shortage counts in every four-window block. Half of its cues
+precede a shortage and half precede an ordinary window. Packet costs and losses
+use the existing channel, with matched packet draws in order of sending. The
+payload carries a symbol and gives the recipient no information about a load,
+its timing, or its location. Tissue rules and wiring are fixed throughout.
+
+After 12 or 48 quiet ticks, the experiment forks each snapshot into matched
+cue and silent trials. It checks for advance preparation, energy sharing,
+reserve-floor crossings, and unserved work at the familiar shortage location
+and at a location seven cells away. It uses a stronger test load so the
+shortage can challenge tissue that has had time to replenish its reserves.
+A second set of forks matches each cell's energy and fuel stores and the
+shared ambient stock across training histories. The intervention leaves the
+stored forecasts and in-flight local gifts alone. The experiment prepays a
+larger ambient supply for the longer timeline and keeps the usual intake
+rates. An explicit large-load notice exercises the existing preparation rule
+as a positive control. The neutral cue and direct notice have the same packet
+cost and encounter draw. This assay uses the sheet tissue's local response,
+without a prescribed phase schedule.
+
+Across 16 seeds per size, the neutral test cue reached the receiver in 14 of
+16 paired histories at 512 nodes and 11 of 16 at 1,024. None of the opened
+neutral cues elicited advance preparation. Every opened explicit warning did.
+The same results held for the shuffled histories and at both quiet intervals.
+Neutral packets caused no measured change in energy sharing before onset.
+
+After 48 quiet ticks, 31 of the 32 history pairs still had different local
+reserves. The cue changed how some unadjusted tissues fared under the familiar
+shortage after it began, with effects in both directions across seeds. Once
+stocks were matched, the paired and shuffled histories had identical
+reserve-floor and unserved-work outcomes for every replay. The stronger
+shifted shortage put all 21 exposed cells below the floor in every replay,
+so that part of the assay had little room to distinguish histories. The
+[full results](docs/experiments/proto-consciousness-conditioning-results.json.gz)
+include the per-seed training counts, before-probe stock differences, and
+matched outcomes.
+
+#### Cell clocks, shared stress, and a local scratchpad
+
+```bash
+python -m proto_consciousness.cell_history_study --size 512 1024 --seeds 8 --blocks 4 --reversal-blocks 2 --jobs 7 > cell-history-results.json
+```
+
+Each cell has a clock with its own rate. A locally sensed dawn resets its
+phase. The clock continues to run in darkness. The experiment sends a neutral
+vesicle from an unlinked sheet to one cell. A different cell four contact hops
+away can see its own inlet and work demand. Its report describes either a
+normal inlet or an observed drop with an estimate of the resulting load.
+Reports cost energy at both endpoints of each hop and move at most one hop per
+tick. A missing report leaves the forecast untrained for that observation.
+
+An opened cue leaves a trace for 19 ticks. A report received within that time
+and in the same clock phase updates the receiver's estimate for the cue. Other
+reports update its estimate of background risk. Every cell can write to its
+own 32-entry scratchpad. Entries expire after 12 cycles. A write costs 0.020
+energy and a read costs 0.025. The cue receiver can read up to three confirmed
+outcomes matching the current phase and reporting cell. Recent outcomes help
+it decide whether to send a paid forecast. The recipient uses its own reserves
+and production forecast to decide whether to prepare. The central experiment
+supplies the cue and physical load. The receiver learns their association
+through packets.
+
+Training uses 16 light cycles with matched counts of shortages and cues in
+each half-cycle. The cue reliably precedes a shortage in the first half of
+each cycle and is uninformative in the second. In eight reversal cycles the
+cue predicts a normal inlet in the first half and a shortage in the second.
+Held-out replays make no further association updates and begin after two
+cycles of darkness. Each replay compares cue plus shortage, cue alone, and
+shortage alone. Controls pool both clock contexts, disable the cue trace,
+omit report contents while preserving the paid route, disable the scratchpad,
+or shuffle the training contingency. Additional replays change just the
+receiver's phase or erase just its notes after training. The test holds the
+reporting site and the four-hop route fixed as the lattice grows.
+
+In the eight-seed runs at each size, five held-out cues reached the receiver
+in each phase. Initially the full model prepared on all ten delivered cues
+in the predictive phase across both sizes and on three in the other phase.
+Shifting just the receiver clock by half a cycle reduced preparation from ten
+to three on the same predictive-phase trials. The phase-blind controller
+prepared eight times in each phase. Removing the short cue trace or removing
+the content of stress reports eliminated advance preparation.
+
+After reversal, the full model prepared on all ten delivered cues in the new
+predictive phase and on zero in the old phase. Erasing just the receiver's
+scratchpad changed those counts to eight and one. The slow predictor and
+clock were preserved in this control. Disabling the scratchpad throughout
+training produced the same preparation counts as the erasure control.
+
+In the new predictive phase, the full system raised the reporting cell's
+minimum reserve by 0.43 and 0.52 energy units at 512 and 1,024 cells,
+respectively, averaging over all seeds and comparing with a silent shortage
+replay. The average number of exposed cells crossing the alarm floor fell by
+0.625 at both sizes. Unserved work rose by 0.20 and 0.34 energy units,
+respectively. The learned response improved reserve protection in these
+conditions and incurred a work-service tradeoff. The
+[full results](docs/experiments/proto-consciousness-cell-history-results.json.gz)
+contain physical outcomes, message and memory costs, the final receiver log,
+and all ablations.
+
 ## Layout
 
 | Module | Role |
