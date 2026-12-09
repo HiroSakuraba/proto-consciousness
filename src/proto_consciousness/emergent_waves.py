@@ -67,6 +67,7 @@ class WaveTissue(ValenceTissue):
     coupling_k: float = COUPLING_K
     anesthesia_strength: float = 0.0
     min_forward_phase: float | None = None
+    phase_gate_bursts: bool = True
     theta: np.ndarray = field(init=False)
     omega: np.ndarray = field(init=False)
     anesthesia_phase: float = field(default=0.0, init=False)
@@ -158,7 +159,7 @@ class WaveTissue(ValenceTissue):
     def _propagate_bursts(self) -> None:
         if not self.bursts:
             return
-        gate = self.slow_gate_open()
+        gate = self.slow_gate_open() if self.phase_gate_bursts else np.ones(self.network.size, dtype=bool)
         next_bursts: dict[tuple[int, int], FastBurst] = {}
         for (wave, node), burst in self.bursts.items():
             if node == self.network.failed or self.tick >= burst.due:

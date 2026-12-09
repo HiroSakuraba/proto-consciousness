@@ -91,7 +91,8 @@ class ValenceTissue(SheetTissue):
     g: np.ndarray = field(init=False)
     distal_shares: int = field(default=0, init=False)
     valence_preparations: int = field(default=0, init=False)
-    _neighbor_rows: list[np.ndarray] = field(init=False, repr=False)
+    _neighbor_indices: np.ndarray = field(init=False, repr=False)
+    _neighbor_counts: np.ndarray = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         if not 0.0 <= self.stress_coupling <= 0.95:
@@ -103,9 +104,12 @@ class ValenceTissue(SheetTissue):
         self.d_prev = np.zeros(n, dtype=float)
         self.deterioration = np.zeros(n, dtype=float)
         self.g = np.tile(G_REST.astype(float), (n, 1))
-        self._neighbor_rows = [
-            np.array(contacts, dtype=int) for contacts in self.baseline_contacts
-        ]
+        width = max(1, max(map(len, self.baseline_contacts)))
+        self._neighbor_indices = np.full((n, width), n, dtype=int)
+        self._neighbor_counts = np.ones(n, dtype=int)
+        for node, contacts in enumerate(self.baseline_contacts):
+            self._neighbor_indices[node, :len(contacts)] = contacts
+            self._neighbor_counts[node] = max(1, len(contacts))
 
     def _update_valence_and_g(self) -> None:
         n = self.network.size
@@ -120,12 +124,10 @@ class ValenceTissue(SheetTissue):
         # Diffusive stress sharing across local contacts (Levin's cognitive glue).
         lam = self.stress_coupling
         if lam > 0.0:
-            neighbor_drive = np.zeros(n, dtype=float)
-            prev = self.d_eff
-            for i, nbrs in enumerate(self._neighbor_rows):
-                if len(nbrs):
-                    vals = prev[nbrs]
-                    neighbor_drive[i] = 0.5 * float(vals.mean()) + 0.5 * float(vals.max())
+            # Disconnected and padded contacts contribute no urgency.
+            previous = np.append(self.d_eff, 0.0)
+            values = previous[self._neighbor_indices]
+            neighbor_drive = 0.5 * (values.sum(axis=1) / self._neighbor_counts + values.max(axis=1))
             new_d = np.maximum(self.d_local, (1.0 - lam) * self.d_local + lam * neighbor_drive)
         else:
             new_d = self.d_local.copy()

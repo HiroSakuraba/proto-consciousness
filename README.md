@@ -626,6 +626,119 @@ extinction probes produced no preparation. The
 [full results](docs/experiments/mechanism-controls-512.json.gz) include the
 controls and per-seed outcomes.
 
+#### Long range and long lead times at 2,056 cells
+
+```bash
+python -m proto_consciousness.long_range_study --seeds 12 --jobs 8 > long-range-2056.json
+python -m proto_consciousness.long_range_study --far --seeds 12 --jobs 3 > far-transport-2056.json
+python -m proto_consciousness.long_range_study --far --start-seed 12 --seeds 24 --jobs 7 > far-transport-2056-holdout.json
+```
+
+The original sheet topology is split into two regions of 1,028 cells. A
+sender crosses the boundary by vesicle from 4, 8, 16, or 28 cell spacings
+away. The shortage begins 12, 24, 48, or 80 ticks after the first launch
+opportunity and spreads across a fixed radius of four cells. Each exposed
+cell experiences 16 ticks of low intake and extra work, and the trial runs
+for 20 ticks after the last exposed cell finishes. This gives 52–120 ticks
+per trial. The ambient energy stock is sized for that duration. Per-cell
+intake and the costs of releases, uptake, gifts, and contact hops still apply.
+
+The control has ordinary tissue physiology and receives no warning. We
+count a distance–lead pair if the mean gain in the fraction of exposed
+cells that always stayed above the alarm floor is at least 38 percentage
+points over the control. Twelve seeds per pair establish the mean. The
+outputs also record unserved work, packet and preparation costs, warning
+arrival, and results against a control that receives and discards retries.
+The radius and exposed workload are held fixed while the source moves.
+
+The first comparison varies the vesicle lifetime, launch count, and method
+of local forwarding after receipt. Its timed arms hold an early warning
+until eight ticks before predicted onset. A sham shortage measures the
+cost of preparing for a false warning. The far comparison keeps the same
+local response and varies the number of launch attempts and whether those
+attempts draw from one sender or several equidistant senders. Those senders
+receive the same warning from the experiment. Both tests charge each sender
+from its own reserves and use the ordinary vesicle cooldown and loss rules.
+
+The main sweep ran 192 shortage cases across eight arms and 48 sham cases
+across four arms. Direct wave dissemination with crest gating and the
+workspace arm each passed zero of 16 distance–lead pairs. Retrying delivery
+and forwarding over the same paid contacts without the crest gate passed
+10 of 16, or nine against the matched launch schedule that discarded the
+message. Delaying the open relay and acting on arrival passed the same ten
+pairs. Delaying cut the mean prepared cell-ticks in sham trials from about
+1,838 to 690. Acting on arrival left less work unserved on average in the
+shortage trials.
+
+At 28 sites and an 80-tick lead, four sends from one cell delivered a
+warning in five of 12 runs and gained 23.4 percentage points over the
+body-only control. Sixteen sends delivered in 11 of 12 runs and gained
+51.6 points, at a mean warning cost of 7.34 energy units versus 1.79.
+Sixteen sends also cleared the threshold at 48 ticks. Eight launches
+distributed among equidistant senders gained 51.6 points at both tested
+leads in this sample. The per-packet encounter probability is the same
+for the equidistant sources. Their realized delivery counts can differ
+between seeds and sender IDs.
+
+On 24 fresh seeds at 28 sites, eight launches delivered in 20 of 24 runs
+with either sender arrangement and gained 46.875 percentage points at
+both 48 and 80 ticks. Sixteen launches from one sender delivered in 24
+of 24 runs at both leads. They gained 53.906 points at 48 ticks and 56.25
+points at 80 ticks, with roughly double the warning energy of eight
+launches. Four launches delivered in 15 or 16 of 24 runs and fell short
+of the 38-point threshold for both sender arrangements.
+
+[Full sweep](docs/experiments/long-range-2056.json.gz) ·
+[28-site transport comparison](docs/experiments/far-transport-2056.json.gz) ·
+[24-seed holdout](docs/experiments/far-transport-2056-holdout.json.gz)
+
+#### Independent mechanism assays at 2,056 cells
+
+Run these from a checkout containing `long_range_study.py` and
+`experience_study.py`. The long-range warning benchmark is the shared body
+fixture for the sensing and binding assays.
+
+```bash
+PYTHONPATH=src python -m proto_consciousness.experience_study repair --seeds 12 --jobs 4
+PYTHONPATH=src python -m proto_consciousness.experience_study binding --seeds 24 --jobs 4
+PYTHONPATH=src python -m proto_consciousness.experience_study epistemic \
+  --seeds 12 --start-seed 160 --development-seeds 24 --jobs 8
+```
+
+- Repair uses conserved fuel in a 2,056-cell local arena. Leave local
+  production, detour flow and paid gap scouting enabled, then remove one in
+  each paired repeat. The two layouts move the demand and turn the lesion.
+- Binding writes two cues and one distractor into assigned phase slots.
+  Independent feature and location pools compete for the same three-hop
+  payload. Compare correct bindings and true recombinations with an open relay,
+  a content-blind gain and shuffled phase assignments at the same hop cost.
+- Epistemic sensing changes actual inlet and work on the original body. Fit
+  action-conditioned likelihoods on development seeds and compare waiting,
+  pausing, paid remote queries and an information-gain policy on fresh seeds.
+  The report includes incorrect commitments, abstentions and service after the
+  controller acts. Follow-up observations rerank an incumbent and a challenger.
+
+Each intact repair route recovered in 24 of 24 trials across the two
+layouts. Removing its required mechanism reduced recovery to zero.
+After 32 ticks, phase slots recovered the correct feature–location pair
+in 44 of 48 trials. The shuffled-slot and open-relay controls recovered
+19 and two, respectively, at the same three-hop cost. The active sensing
+policy made five correct and 14 wrong diagnoses at four spacings and
+received no remote readings at 28 spacings. Essential service stayed near
+its ceiling under all sensing policies.
+
+[Repair trials](docs/experiments/repair-2056.json.gz) ·
+[Phase-binding trials](docs/experiments/phase-binding-2056.json.gz) ·
+[Epistemic sensing trials](docs/experiments/epistemic-sensing-2056.json.gz) ·
+[Split-evidence pilot](docs/experiments/split-evidence-2056-pilot.json.gz) ·
+[Split-evidence replication](docs/experiments/split-evidence-2056-replication.json.gz)
+
+These are separate assays. The integrated cognitive light-cone experiment
+still requires a moving disturbance, learned slot assignment and cross-task
+interventions on the same body. The split-evidence fixture likewise uses
+`long_range_study.py`. It reports the number of independent seeds and
+bootstraps entire counterbalanced seed groups for paired Brier comparisons.
+
 ## Layout
 
 | Module | Role |
