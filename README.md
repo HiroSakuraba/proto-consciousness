@@ -739,6 +739,29 @@ interventions on the same body. The split-evidence fixture likewise uses
 `long_range_study.py`. It reports the number of independent seeds and
 bootstraps entire counterbalanced seed groups for paired Brier comparisons.
 
+#### Matched-world tests of the internal model
+
+Run `python -m proto_consciousness.internal_model_study` to replay waiting,
+pausing work, and probing from the same simulated state. The study compares
+ordinary transport with a control that removes random encounter loss, and
+tests whether a cause-informed policy can improve net service under the
+same action budget. The [protocol and trial records](docs/experiments/internal-model-validation.md)
+cover the 128-cell pilot and the 2,056-cell runs.
+
+#### Moving-front transfer and belief swap
+
+Run `python -m proto_consciousness.front_transfer_study` to compare a
+fixed-lag warning model with a spatial arrival-time model in the 2,056-cell
+sheet. The [transfer and swap report](docs/experiments/front-transfer-and-belief-swap.md)
+contains the frozen holdout protocol, results, and trial records.
+
+#### Deadline-aware action with physiological observations
+
+Run `python -m proto_consciousness.anticipatory_planner_study` to compare
+reserve-only control, a local physiological ledger, and paid spatial
+reporting. The [experiment report](docs/experiments/anticipatory-planner.md)
+includes costs, held-out outcomes, and individual trial records.
+
 ## Layout
 
 | Module | Role |
