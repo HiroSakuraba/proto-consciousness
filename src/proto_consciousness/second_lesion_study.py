@@ -138,11 +138,11 @@ class Body:
                     self.ports[port] -= UPKEEP
                 costs["upkeep"] += 2 * UPKEEP
 
-    def _move_fuel(self, costs: dict) -> dict[str, float]:
+    def _move_fuel(self, costs: dict, demand: float) -> dict[str, float]:
         if self.selected is not None:
             path = self.layout.lanes[self.selected]
             # A depot that has received a request can meter fuel for its hop count.
-            fuel = min(self.supply, DEMAND / (1 - FLOW_COST) ** (len(path) - 1))
+            fuel = min(self.supply, demand / (1 - FLOW_COST) ** (len(path) - 1))
             self.supply -= fuel
             self.transit.setdefault(self.selected, {})[0] = fuel
         delivered = {}
@@ -181,7 +181,8 @@ class Body:
         continuity = upstream in self.graph.neighbors[witness]
         return not continuity if self.layout.probe_draw < 0.20 else continuity
 
-    def advance(self, *, request: bool = False, scout: bool = False, probe: bool = False) -> None:
+    def advance(self, *, request: bool = False, scout: bool = False, probe: bool = False,
+                demand: float = DEMAND) -> None:
         costs = dict.fromkeys(("requests", "scout", "build", "upkeep", "forward", "spill", "conversion", "probe"), 0.0)
         if request or (scout and self.selected == "near"):
             # All arms use the same pump interlock after detecting supply loss.
@@ -189,23 +190,23 @@ class Body:
         costs["requests"] = self._advance_requests(request)
         self._advance_bridge(scout, costs)
         reading = self._advance_probe(probe, costs)
-        arrived = self._move_fuel(costs)
+        arrived = self._move_fuel(costs, demand)
         remote = sum(arrived.values())
         optional = min(self.optional_stock, OPTIONAL_DRAW)
         self.optional_stock -= optional
-        diverted = min(optional, self.convertible, max(0.0, DEMAND - remote) / CONVERSION)
+        diverted = min(optional, self.convertible, max(0.0, demand - remote) / CONVERSION)
         self.convertible -= diverted
         local = CONVERSION * diverted
         costs["conversion"] = diverted - local
         service_by_route = {}
-        remaining = DEMAND
+        remaining = demand
         # Equal priority per unit of received fuel when pipelines overlap.
         if remote > 0.0:
-            service_by_route = {name: fuel * min(1.0, DEMAND / remote) for name, fuel in arrived.items()}
+            service_by_route = {name: fuel * min(1.0, demand / remote) for name, fuel in arrived.items()}
             remaining -= sum(service_by_route.values())
         service_by_route["local"] = min(local, max(0.0, remaining))
         service = sum(service_by_route.values())
-        costs["spill"] += max(0.0, remote - DEMAND)
+        costs["spill"] += max(0.0, remote - demand)
         self.rows.append({"tick": self.tick, "received": arrived, "service_by_route": service_by_route,
                           "service": service, "optional": optional - diverted, "deferred": diverted,
                           "costs": costs, "pump": self.selected, "request": request, "scout": scout,

@@ -757,6 +757,11 @@ The [five-lesion follow-up](docs/experiments/repeated-lesion.md) keeps one
 body and a finite fuel budget through repeated damage. It compares paid
 inspection with and without a belief carried from the previous lesion.
 
+The [12-condition diagnostic study](docs/experiments/organism-diagnostics.md)
+tests a bounded repair record under low fuel, injury, satiation, channel
+faults and simulated action suppression. It scores recovery deadlines and
+net service before promoting a change in repair policy.
+
 #### Matched-world tests of the internal model
 
 Run `python -m proto_consciousness.internal_model_study` to replay waiting,
