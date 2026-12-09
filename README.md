@@ -772,6 +772,12 @@ body through steady supply, repeated interruptions, and recovery. It measures
 whether the regulator both builds a buffer and releases it when the inlet
 becomes reliable again.
 
+The [shared-depot study](docs/experiments/shared-goals.md) tests how a
+learned reserve goal competes with bridge upkeep. The
+[carrier-rule selection study](docs/experiments/evolved-goals.md) evolves
+the rules that write and renew the reserve memory, then retests the
+selected controllers with state swaps and erasure.
+
 #### Matched-world tests of the internal model
 
 Run `python -m proto_consciousness.internal_model_study` to replay waiting,

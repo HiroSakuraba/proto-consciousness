@@ -56,6 +56,9 @@ class ReserveTissue:
             self.traces = tuple(value + LEARNING_RATE * (completed_shortage - value)
                                 for value in self.traces)
 
+    def renewal_cost(self, completed_shortage: float) -> float:
+        return RENEWAL_COST
+
     def advance(self, inlet: float) -> dict:
         essential_direct = min(DEMAND, inlet)
         shortfall = DEMAND - essential_direct
@@ -69,8 +72,9 @@ class ReserveTissue:
         self.open_shortage = self.open_shortage + shortfall if shortfall > EPSILON else 0.0
         # A recovering inlet can power the carriers directly before the reserve
         # has refilled. This lets an exhausted tissue learn from that recovery.
-        powered = self.reserve + surplus >= RENEWAL_COST and self.fixed_target is None
-        maintenance = RENEWAL_COST if powered else 0.0
+        renewal_cost = self.renewal_cost(completed_shortage)
+        powered = self.reserve + surplus >= renewal_cost and self.fixed_target is None
+        maintenance = renewal_cost if powered else 0.0
         inlet_power = min(surplus, maintenance)
         surplus -= inlet_power
         self.reserve -= maintenance - inlet_power
