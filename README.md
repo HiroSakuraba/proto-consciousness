@@ -762,6 +762,16 @@ tests a bounded repair record under low fuel, injury, satiation, channel
 faults and simulated action suppression. It scores recovery deadlines and
 net service before promoting a change in repair policy.
 
+The [reserve-goal study](docs/experiments/reserve-goals.md) tests whether
+experienced fuel interruptions change the reserve a tissue actively
+defends. It swaps, erases, and disrupts the energy-funded state that
+stores the learned target.
+
+The [changing-risk follow-up](docs/experiments/reserve-risk.md) keeps one
+body through steady supply, repeated interruptions, and recovery. It measures
+whether the regulator both builds a buffer and releases it when the inlet
+becomes reliable again.
+
 #### Matched-world tests of the internal model
 
 Run `python -m proto_consciousness.internal_model_study` to replay waiting,
