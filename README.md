@@ -739,6 +739,24 @@ interventions on the same body. The split-evidence fixture likewise uses
 `long_range_study.py`. It reports the number of independent seeds and
 bootstraps entire counterbalanced seed groups for paired Brier comparisons.
 
+#### Repair after a second lesion
+
+Run `python -m proto_consciousness.second_lesion_study` to follow one fuel
+network through two lesions. Both a detour and a paid bridge can restore
+sustained service after the second lesion. Only the longer detour misses
+the deadline. The [protocol and held-out results](docs/experiments/second-lesion.md)
+compare learned switching, calibrated fixed and reactive controls, and a
+paid inspection of a surviving contact.
+
+The [80- and 160-tick follow-up](docs/experiments/second-lesion-endurance.md)
+keeps the original fuel and endpoint reserves and tracks service after a
+bridge retires. A controller that starts with the same bridge and falls back
+to a detour uses the fuel left in the depot.
+
+The [five-lesion follow-up](docs/experiments/repeated-lesion.md) keeps one
+body and a finite fuel budget through repeated damage. It compares paid
+inspection with and without a belief carried from the previous lesion.
+
 #### Matched-world tests of the internal model
 
 Run `python -m proto_consciousness.internal_model_study` to replay waiting,
