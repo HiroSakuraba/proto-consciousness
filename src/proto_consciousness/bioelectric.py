@@ -178,7 +178,7 @@ class BioelectricTissue:
             if rr < 1e-16 * max(1.0, field @ field):
                 break
             ad = apply(d)
-            step = rr / (d @ ad)
+            step = rr / max(d @ ad, 1e-30)  # the operator is SPD (eigenvalues >= 1); guard anyway
             u += step * d
             res -= step * ad
             rr_new = res @ res

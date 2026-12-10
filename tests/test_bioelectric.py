@@ -97,3 +97,26 @@ def test_short_brownout_is_survived(body48):
     body.fuel[:] = bs.NORMAL_FUEL
     body.step(48)
     assert bs.morphology(body)["label"] == "one_head"  # expression held the memory
+
+
+def test_regrowth_carries_patches_and_blocked_junctions_with_their_cells(body48):
+    plan = body48.plan
+    w = plan.width
+    body = bs.cut(body48, plan.cut)
+    t = body.tissue
+    cols = body.cols
+    patch = t.alive & (cols == plan.cut[1] - 2)  # one column near the back of the fragment
+    t.g_leak_scale = np.where(patch, 4.0, 1.0)
+    t.kir_scale = np.where(patch, 3.0, 1.0)
+    t.x_clamp = np.where(patch, 0.7, np.nan)
+    touching = patch[t.edges[:, 0]] | patch[t.edges[:, 1]]
+    t.junction = np.where(touching, 0.0, 1.0)
+    grown = bs.regrow(body, days=0).tissue
+    moved = grown.g_leak_scale > 1.0
+    assert moved.any() and not moved[: w].all()
+    assert np.all(grown.kir_scale[moved] == 3.0) and np.all(grown.x_clamp[moved] == 0.7)
+    assert np.all(np.isnan(grown.x_clamp[~moved]))
+    # The patch is still cut off from its neighbours; the rest of the body is still coupled.
+    touching = moved[grown.edges[:, 0]] | moved[grown.edges[:, 1]]
+    assert np.all(grown.junction[touching] == 0.0)
+    assert np.all(grown.junction[~touching] == 1.0)

@@ -329,7 +329,14 @@ What this means:
 - Penetrance of the first two-headed regenerate is all-or-none by block duration,
   where real worms give partial penetrance. Persistence through later cuts is partial
   (organism48 83% of later cuts, sheet 50%). The cryptic phenotype did not emerge.
-- Energy coupling is one way: voltage does not change ATP demand.
+- Energy coupling is one way: voltage does not change ATP demand. A wound current, an
+  oncogenic leak or a cell held depolarized costs no extra ATP.
+- Junctions are gated differently for current and for the polarity signal. Current
+  through a junction falls steeply when the two voltages differ (to under 1% across a
+  head–trunk boundary). The signal and its average pass through any junction that is not
+  blocked. The mechanism needs this: a head that sealed itself off from the signal could
+  not act as its sink. Physically, it assumes the connexins pass the signal molecule
+  even while voltage-gated shut to current.
 - The sheet uses plain grid links, not the region-partitioned `sheet_links` of the
   valence-field studies. 512 cells, not 2,056, to keep the full study under an hour.
 
