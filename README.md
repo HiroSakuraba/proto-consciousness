@@ -801,6 +801,30 @@ reserve-only control, a local physiological ledger, and paid spatial
 reporting. The [experiment report](docs/experiments/anticipatory-planner.md)
 includes costs, held-out outcomes, and individual trial records.
 
+#### Mitochondrial bioenergetics
+
+`bioenergetics.py` models each cell's mitochondria in real units: membrane
+potential (mV), oxygen use (nmol O₂/min/mg), NADH redox, mutant mtDNA load,
+chain damage, matrix Ca²⁺, and the permeability transition. Pools share one
+cytosolic ATP/ADP potential, so weak fragments sit lower and broken ones run
+ATP synthase in reverse. Fission, polarization-gated fusion, Parkin mitophagy
+and PGC-1α biogenesis run over hours. Parameters are fitted to published
+neuron and brain-mitochondria values by `scripts/calibrate_bioenergetics.py`.
+
+```bash
+python -m proto_consciousness.mitochondrial_validation_battery
+python -m proto_consciousness.mitochondrial_brownout_study --seeds 16
+python -m proto_consciousness.mitochondrial_dynamics_study --seeds 16
+```
+
+The battery runs 13 checks against published behaviour, with knockout and
+drug controls (Mfn, Drp1, Parkin, IF1, CypD; oligomycin, FCCP, rotenone).
+The [model and battery report](docs/experiments/mitochondrial-bioenergetics.md)
+lists the calibration targets and says which checks informed the tuning. The
+[brownout study](docs/experiments/mitochondrial-brownout-study.md) and the
+[dynamics study](docs/experiments/mitochondrial-dynamics-study.md) now run on
+this physiology; `--physiology linear` restores the original dynamics model.
+
 ## Layout
 
 | Module | Role |
