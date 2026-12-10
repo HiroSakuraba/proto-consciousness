@@ -97,3 +97,20 @@ def test_fission_is_needed_for_purifying_selection():
         shifts[name] = cell.net.mean("h") - 0.8
     assert shifts["wild_type"] < -0.03
     assert abs(shifts["drp1_knockout"]) < 1e-9
+
+
+def test_quality_control_potential_does_not_double_count_glycolysis():
+    # Codex review on PR #27: re-solving with only the mitochondrial share overstated psi.
+    cell = MitoCell.make(d=0.85)
+    r = cell.energetics(10.0, 50.0)
+    assert r.atp_glycolysis > 5.0
+    qc = cell._loaded_psi(10.0, r, Drugs())
+    assert qc[0] == pytest.approx(r.psi, abs=0.05)
+
+
+def test_glycolysis_shares_the_glucose_budget_inside_the_solve():
+    # Codex review on PR #27: clipping glycolysis after the solve produced false deficits.
+    r = MitoCell.make().energetics(0.5, 10.0)
+    assert r.essential == pytest.approx(10.0)
+    assert r.glucose_oxidized + r.glucose_glycolysed <= 0.5 + 1e-12
+    assert r.solve.glyco_atp == pytest.approx(r.atp_glycolysis)

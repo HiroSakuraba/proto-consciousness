@@ -35,8 +35,8 @@ permeability-transition flag.
 
 **Slow processes (hours).** Matrix Ca²⁺ uptake driven by ψ. ROS damage to the
 chain. The permeability transition when Ca²⁺ × ROS crosses a threshold; the
-threshold is higher without cyclophilin D. PINK1 tagging of fragments more
-than ~25 mV below rest. Parkin mitophagy of small tagged fragments, with
+threshold is higher without cyclophilin D. PINK1 tagging of fragments below
+105 mV, just under the lowest physiological potential reported in neurons. Parkin mitophagy of small tagged fragments, with
 finite lysosomal throughput. Fission that segregates damage unevenly into
 daughters. Fusion weighted by polarization (Twig et al. 2008): fragments well
 below the cell's mean potential rarely rejoin. PGC-1α biogenesis driven by
@@ -87,7 +87,7 @@ python -m proto_consciousness.mitochondrial_validation_battery
 | Spare capacity lost before basal | 60% chain damage: ATP intact, basal OCR −19%, maximal −36% | emergent |
 | Heteroplasmy threshold | maximal respiration flat to 0.6 mutant load, below 90% from 0.76, 13% at 0.90 | threshold shape put in |
 | Fusion complementation | mixing impaired-but-polarized fragments: +21% ATP capacity over Mfn KO | emergent |
-| Purifying selection, 30 days at 80% mutant | wild type −0.22, Parkin KO −0.06, Drp1 KO 0.00 | emergent |
+| Purifying selection, 30 days at 80% mutant | wild type −0.18, Parkin KO −0.02, Drp1 KO 0.00 | emergent |
 | IF1 under full chain block | KO hydrolyses 8% more ATP, holds ψ 3 mV higher, lower ATP/ADP | emergent direction |
 | Permeability transition | all-or-none (142 → 0 mV across one dose step); CypD KO tolerates 2.6× the Ca²⁺ | threshold put in; collapse emergent |
 | Redox signature at a matched 25% ATP shortfall | fuel shortage: NADH 0.19, ROS 0.004; chain damage: NADH 0.84, ROS 1.50 (baseline 0.70, 1.00) | emergent |
@@ -102,10 +102,12 @@ python -m proto_consciousness.mitochondrial_validation_battery
 Less than 13 of 13 suggests. I set several parameters while watching these
 checks, so those checks show consistency, not independent confirmation:
 
-- **Purifying selection** shaped the PINK1 gate (116 mV), the smallest
-  fragment size, the fusion margin, the mitophagy throughput cap and the
-  Parkin-independent rate. Before those changes, wild type and Parkin KO did
-  not differ.
+- **Purifying selection** shaped the smallest fragment size, the fusion
+  margin, the mitophagy throughput cap and the Parkin-independent rate. Before
+  those changes, wild type and Parkin KO did not differ. The PINK1 gate was
+  first set to 116 mV against this check. After a review fix (below) it was
+  reset to 105 mV, chosen from the physiological range rather than from the
+  check; every value from 100 to 112 mV passes.
 - **Spare capacity** set the pinned chain Vmax. Its criterion was also
   loosened after a recalibration, from "maximal falls more than twice as much
   as basal" to "maximal falls more than basal". The first form was my own
@@ -120,6 +122,23 @@ checks, so those checks show consistency, not independent confirmation:
 The checks I did **not** tune against: complementation, the IF1 direction,
 the CypD shift, demand-driven biogenesis, the heteroplasmy onset, and the
 oligomycin and NADH responses in the stress test.
+
+## Review fixes
+
+Two bugs found in review on PR #27 were fixed before the reported runs:
+
+- The quality-control re-solve passed only the mitochondrial share of ATP as
+  demand, while the solver also counts glycolysis. That double-counted
+  glycolysis and overstated ψ for damaged pools (111 → 121 mV in one case),
+  hiding them from PINK1. It now re-solves against the ATP actually served.
+- Glycolysis was clipped to the glucose left after oxidation only after the
+  solve, so the potential and the reported service disagreed, producing false
+  deficits at low glucose. The shared glucose limit is now inside the solve.
+
+Neither fix moves the calibration targets. The first one exposed that the
+116 mV PINK1 gate had been tuned against inflated potentials: with correct
+potentials it tagged working mitochondria under load, and wild-type cells
+collapsed. Both changes have regression tests.
 
 ## Limitations
 

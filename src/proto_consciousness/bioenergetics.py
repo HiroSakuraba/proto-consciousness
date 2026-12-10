@@ -90,7 +90,7 @@ class Params:
     fuse_margin: float = 8.0  # mV below the cell mean where fusion becomes unlikely (assumed)
     fuse_width: float = 2.0
     fragment_floor: float = 0.01
-    psi_pink: float = 116.0  # PINK1 is stabilized ~25 mV below rest (assumed)
+    psi_pink: float = 105.0  # PINK1 is stabilized just below the lowest physiological psi (108 mV; assumed)
     # Slow rates per hour.
     ca_uptake: float = 1.4
     ca_efflux: float = 0.45
@@ -233,6 +233,7 @@ class Terms:
     uncoupler: np.ndarray
     p: Params
     glyco_max: float = 0.0  # glycolytic ATP at full activation, nmol/min
+    glucose: float = 0.0  # delivered glucose, shared by oxidation and glycolysis, nmol/min
 
     def _chain(self, psi: np.ndarray) -> np.ndarray:
         return self.ve_cap / (1.0 + np.exp((psi - self.p.psi_stall) / self.p.k_etc))
@@ -266,10 +267,13 @@ class Terms:
         phi = np.asarray(phi, dtype=float)
         oxidized = self.flux(psi) / O2_PER_GLUCOSE
         mito = (self.synthase(psi, phi[:, None]) + SUBSTRATE_ATP_PER_GLUCOSE * oxidized).sum(axis=1)
-        return mito + self.glycolysis(phi)
+        return mito + self.glycolysis(phi, oxidized.sum(axis=1))
 
-    def glycolysis(self, phi) -> np.ndarray:
-        return self.glyco_max / (1.0 + np.exp((np.asarray(phi, dtype=float) - self.p.glyco_phi) / self.p.glyco_k))
+    def glycolysis(self, phi, oxidized=0.0) -> np.ndarray:
+        """Glycolytic ATP at phi, limited to the glucose that oxidation leaves over."""
+        rate = self.glyco_max / (1.0 + np.exp((np.asarray(phi, dtype=float) - self.p.glyco_phi) / self.p.glyco_k))
+        left = np.maximum(self.glucose - np.asarray(oxidized, dtype=float), 0.0)
+        return np.minimum(rate, GLYCOLYTIC_ATP_PER_GLUCOSE * left)
 
 
 def make_terms(net: Network, glucose: float, genotype: Genotype, drugs: Drugs, p: Params) -> Terms:
@@ -287,7 +291,7 @@ def make_terms(net: Network, glucose: float, genotype: Genotype, drugs: Drugs, p
         supply = supply * (O2_PER_GLUCOSE * glucose / total)
     glyco_max = GLYCOLYTIC_ATP_PER_GLUCOSE * min(p.glycolysis_vmax, glucose)
     return Terms(supply, p.ve * cap * m, leak_scale, syn_scale, reverse,
-                 drugs.uncoupler * m, p, glyco_max)
+                 drugs.uncoupler * m, p, glyco_max, glucose)
 
 
 @dataclass
@@ -323,8 +327,10 @@ def solve_network(net: Network, glucose: float, demand: float, genotype: Genotyp
         return Solve(z, z, z, z, z, z, PSI_MAX, 0.0, 0.0, 0.0, 0.0)
     t = make_terms(net, glucose, genotype, drugs, p)
     grid = np.linspace(p.psi_rev, PSI_MAX, _COARSE)
-    total = t.total_atp(t.psi_at(grid), grid)
+    grid_psi = t.psi_at(grid)
+    total = t.total_atp(grid_psi, grid)
     capacity = float(total[0])
+    glyco_at_capacity = float(t.glycolysis(grid[0], t.flux(grid_psi[0]).sum() / O2_PER_GLUCOSE))
     if demand >= capacity:
         phi = float(grid[0])
     else:
@@ -362,9 +368,9 @@ def solve_network(net: Network, glucose: float, demand: float, genotype: Genotyp
     atp = t.synthase(psi, phi)
     flux = t.flux(psi)
     mito = float(atp.sum() + SUBSTRATE_ATP_PER_GLUCOSE * flux.sum() / O2_PER_GLUCOSE)
-    glyco = float(t.glycolysis(phi))
+    glyco = float(t.glycolysis(phi, flux.sum() / O2_PER_GLUCOSE))
     return Solve(psi, flux, nadh, atp, t.leak(psi), ros / ROS_REFERENCE, phi, mito, glyco, capacity,
-                 capacity - float(t.glycolysis(grid[0])))
+                 capacity - glyco_at_capacity)
 
 
 ROS_REFERENCE = 1.0
@@ -490,7 +496,11 @@ class MitoCell:
         return result
 
     def _loaded_psi(self, glucose: float, result: TickResult, drugs: Drugs) -> np.ndarray:
-        return solve_network(self.net, glucose, max(0.0, result.atp_mito), self.genotype, drugs, self.p).psi
+        # Re-solve against the ATP the cell actually served. solve_network supplies that demand
+        # from mitochondria plus glycolysis, so passing only the mitochondrial share would count
+        # glycolysis twice and overstate psi.
+        served = result.essential + result.optional
+        return solve_network(self.net, glucose, served, self.genotype, drugs, self.p).psi
 
     def _fission(self) -> None:
         if not self.genotype.fission:
