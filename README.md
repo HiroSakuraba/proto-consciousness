@@ -825,6 +825,29 @@ lists the calibration targets and says which checks informed the tuning. The
 [dynamics study](docs/experiments/mitochondrial-dynamics-study.md) now run on
 this physiology; `--physiology linear` restores the original dynamics model.
 
+#### Bioelectric pattern memory
+
+`bioelectric.py` adds ion-channel signalling in the spirit of Levin's
+bioelectric work, without simulating ion concentrations. Each cell carries a
+membrane voltage (an inward rectifier, a K leak, a mixed leak, an
+ATP-powered pump and voltage-gated gap junctions), a slow channel-expression
+level that locks a voltage state in over days, and a polarity signal that
+moves only through open junctions and records where the head is. The pump
+draws its power from the bioenergetic model each tick, so a fuel shortage
+depolarizes tissue.
+
+```bash
+python -m proto_consciousness.bioelectric_study --seeds 12
+python -m proto_consciousness.bioelectric_study --sensitivity --organism organism48
+```
+
+The study runs on the 48-cell organism and a 512-cell sheet: octanol-style
+junction block giving permanent two-headed regenerates, regeneration from
+different cut positions, cancer as disconnection, brownouts against pattern
+memory, and how far one cell's voltage reaches. The
+[report](docs/experiments/bioelectric-pattern-memory.md) gives the results,
+what was tuned, and a cross-check against BETSE (`scripts/betse/`).
+
 ## Layout
 
 | Module | Role |
