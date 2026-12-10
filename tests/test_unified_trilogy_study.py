@@ -99,3 +99,28 @@ def test_levin_plastic_compartments_conserve_fuel_and_mobilize_around_lesion():
     assert all(r["ledger_error"] < 1e-9 for r in arms)
     assert arms[3]["gap_flow"] > 0.0
     assert 0.0 < arms[3]["mean_gap_g"] < arms[2]["mean_gap_g"]
+
+
+def test_bioelectric_junctions_conserve_fuel_and_seal_off_a_dead_lesion():
+    setting = Setting(0.14, 0.05)
+
+    def run(knockout, mode):
+        world = make_lesioned_environment(31, "clean", knockout=knockout)
+        trace = simulate_ei_myelin(world, mode="adaptive_1hop", seed=31)
+        return run_levin_plastic_trial(world, setting, trace, use_adrenal=True, gap_mode=mode, seed=31)
+
+    standard = {m: run(0.80, m) for m in ("plastic", "bio_gated", "bio_replaced")}
+    total = {m: run(1.00, m) for m in ("plastic", "bio_gated", "bio_replaced")}
+    for res in (*standard.values(), *total.values()):
+        assert res["ledger_error"] < 1e-9
+    # A partial knockout leaves the lesion fed: little depolarization, junctions stay open.
+    for m in ("bio_gated", "bio_replaced"):
+        assert standard[m]["lesion_depolarized"] < 0.05
+        assert standard[m]["mean_tile_gate"] > 0.95
+    # A total knockout starves the pumps: the lesion depolarizes, voltage gating closes the
+    # junctions around it, and rescue flow collapses compared with the fuel-only rule.
+    for m in ("bio_gated", "bio_replaced"):
+        assert total[m]["lesion_depolarized"] > 0.3
+        assert total[m]["other_depolarized"] < 0.05
+        assert total[m]["gap_flow"] < 0.5 * total["plastic"]["gap_flow"]
+        assert total[m]["essential"] < total["plastic"]["essential"]
