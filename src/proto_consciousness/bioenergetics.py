@@ -66,14 +66,14 @@ class Params:
     """Fitted and assumed physiology. Rates are per mg mitochondrial protein."""
 
     ve: float = 100.0  # chain Vmax, nmol O2/min/mg
-    vs: float = 852.7691  # dehydrogenase supply Vmax, nmol O2/min/mg
-    psi_stall: float = 129.228  # chain back-pressure midpoint, mV
-    k_etc: float = 17.8859
-    leak0: float = 79.6987  # leak at 150 mV, nmol H+/min/mg
+    vs: float = 3000.0  # dehydrogenase supply Vmax, nmol O2/min/mg
+    psi_stall: float = 117.1866  # chain back-pressure midpoint, mV
+    k_etc: float = 23.3177
+    leak0: float = 78.8394  # leak at 150 mV, nmol H+/min/mg
     k_leak: float = 40.0
-    vsyn: float = 201.7138  # synthase Vmax, nmol ATP/min/mg
+    vsyn: float = 574.1168  # synthase Vmax, nmol ATP/min/mg
     psi_rev: float = 95.0  # reversal potential of ATP synthase, mV (assumed)
-    k_syn: float = 20.546
+    k_syn: float = 80.0
     if1_reverse: float = 0.20  # reverse rate retained with IF1 present
     glycolysis_vmax: float = 9.0  # nmol glucose/min/mg to lactate (neurons: small reserve)
     glyco_phi: float = 118.0  # glycolysis is inhibited as ATP/ADP (phi) rises (PFK feedback)
@@ -114,18 +114,18 @@ class Params:
     ros_drive: float = 0.25  # hormetic ROS signal above ros_floor
     ros_floor: float = 1.5
     ros_harm: float = 4.0  # above this relative ROS per mass, PGC-1a drive is suppressed
-    memory_learn: float = 0.04  # stress-history priming per hour of full deficit (hypothesis)
+    memory_learn: float = 0.002  # stress-history priming per hour at full strain (hypothesis)
     memory_tau_h: float = 60 * 24.0
     memory_gain: float = 1.0  # primed cells defend a lower load fraction, i.e. more reserve
     fission_unit: float = 0.06  # smallest fragment, as a fraction of reference cell mass
     segregation: float = 0.45
     biogenesis_glucose: float = 900.0  # nmol glucose per mg protein built
     recycle_yield: float = 0.5
-    basal_demand: float = 94.1002  # nmol ATP/min/mg, reference resting demand
-    glucose_normal: float = 30.0  # nmol glucose/min/mg delivered at rest (reference, in excess of use)
-    k_glucose: float = 400.0  # half-saturation of mitochondrial substrate supply
+    basal_demand: float = 87.9066  # nmol ATP/min/mg, reference resting demand
+    glucose_normal: float = 10.0  # nmol glucose/min/mg delivered at rest, ~3x resting use
+    k_glucose: float = 4.0  # half-saturation of mitochondrial substrate supply
     ca_base: float = 0.10
-    ca_deficit: float = 1.6
+    ca_deficit: float = 1.0  # an essential-ATP deficit near 50% sustained for hours overloads Ca2+
 
 
 
@@ -305,8 +305,8 @@ class Solve:
     mito_capacity: float
 
 
-_COARSE = 25
-_FINE = 17
+_COARSE = 13
+_FINE = 7
 
 
 def solve_network(net: Network, glucose: float, demand: float, genotype: Genotype = WILD_TYPE,
@@ -335,9 +335,26 @@ def solve_network(net: Network, glucose: float, demand: float, genotype: Genotyp
             fine = np.linspace(grid[k], grid[k + 1], _FINE)
             ftotal = t.total_atp(t.psi_at(fine), fine)
             j = min(int(np.nonzero(ftotal >= demand)[0].max()), _FINE - 2)
-            lo, hi = ftotal[j], ftotal[j + 1]
-            w = (lo - demand) / (lo - hi) if lo != hi else 0.0
-            phi = float(fine[j] + w * (fine[j + 1] - fine[j]))
+            a, b = float(fine[j]), float(fine[j + 1])
+            fa, fb = float(ftotal[j]) - demand, float(ftotal[j + 1]) - demand
+            phi = a
+            # Regula falsi with the Illinois fix: supply must match demand to ~1e-12.
+            side = 0
+            for _ in range(30):
+                phi = b - fb * (b - a) / (fb - fa) if fb != fa else 0.5 * (a + b)
+                fp = float(t.total_atp(t.psi_at(np.array([phi])), np.array([phi]))[0]) - demand
+                if abs(fp) < 1e-10 * max(1.0, demand):
+                    break
+                if (fp > 0) == (fa > 0):
+                    a, fa = phi, fp
+                    if side == -1:
+                        fb *= 0.5
+                    side = -1
+                else:
+                    b, fb = phi, fp
+                    if side == 1:
+                        fa *= 0.5
+                    side = 1
     psi = t.psi_at(np.array([phi]))[0]
     nadh = t.nadh(psi)
     # Reverse electron transport at high psi plus forward leak from a highly reduced complex I.
@@ -518,7 +535,9 @@ class MitoCell:
     def _biogenesis(self, hours: float, result: TickResult, glucose: float) -> None:
         p, net = self.p, self.net
         per_mass = result.ros / max(net.total, 1e-9)
-        self.memory += hours * (p.memory_learn * result.ampk - self.memory / p.memory_tau_h)
+        # Stress history integrates how close the cell runs to its capacity, deficits included.
+        strain = max(0.0, result.load_fraction - LOAD_REFERENCE) / (1.0 - LOAD_REFERENCE) + result.ampk
+        self.memory += hours * (p.memory_learn * strain - self.memory / p.memory_tau_h)
         defended = LOAD_REFERENCE / (1.0 + p.memory_gain * self.memory)
         target = (1.0 + p.load_drive * (result.load_fraction - defended) / defended
                   + p.deficit_drive * result.ampk

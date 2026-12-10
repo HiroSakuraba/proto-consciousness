@@ -15,9 +15,11 @@ from scipy.optimize import least_squares
 from proto_consciousness import bioenergetics as be
 
 # ve trades against psi_stall and vs against k_glucose, so one of each pair is pinned.
+# k_glucose is small so a fuel shortage is a delivery limit that extra mitochondria cannot offset;
+# glucose_normal is set ~2.5x resting use (brain extracts a minority of delivered glucose).
 # ve = 100 keeps the chain reserve small enough that ~60% chain loss cuts maximal respiration
 # (complex-inhibition thresholds are ~60-70%, Rossignol 2003).
-FIXED = {"ve": 100.0, "k_glucose": 400.0}
+FIXED = {"ve": 100.0, "k_glucose": 4.0, "glucose_normal": 10.0}
 NAMES = ("vs", "psi_stall", "k_etc", "leak0", "k_leak", "vsyn", "k_syn", "basal_demand")
 LOWER = (20, 60, 3, 1, 8, 50, 15, 20)
 UPPER = (3000, 260, 30, 400, 40, 2000, 80, 800)
@@ -30,11 +32,10 @@ TARGETS = {
     "state4_ocr": (6.9, 0.7),
     "state4_psi": (180.0, 4.0),
     "max_demand_psi": (115.0, 4.0),
-    "state3_psi": (155.0, 8.0),  # assumed, isolated brain mitochondria with ADP
 }
 
 
-STARTS = {"vs": 850.0, "psi_stall": 130.0, "k_etc": 20.0, "leak0": 80.0, "k_leak": 35.0, "vsyn": 200.0,
+STARTS = {"vs": 120.0, "psi_stall": 133.0, "k_etc": 20.0, "leak0": 80.0, "k_leak": 35.0, "vsyn": 200.0,
           "k_syn": 22.0, "basal_demand": 100.0}
 
 
