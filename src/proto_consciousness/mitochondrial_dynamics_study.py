@@ -43,6 +43,7 @@ from .cellular_mechanisms_study import (
     build_tile_map,
     simulate_ei_myelin,
 )
+from .bioenergetic_tissue import TissueEnergetics
 from .inner_screen import InnerScreenWorkspace, PatchProposal
 from .option5_two_tier_study import (
     ADRENAL_BROADCAST_COST,
@@ -91,8 +92,19 @@ def run_mitochondrial_trial(
     yoked_routing: bool = False,
     ischemia: bool = True,
     seed: int = 0,
+    physiology: str = "bioenergetic",
 ) -> dict:
-    """Conserved-fuel + conserved-organelle simulation of Miro motility & astrocytic TNT rescue."""
+    """Conserved-fuel + conserved-organelle simulation of Miro motility & astrocytic TNT rescue.
+
+    physiology="bioenergetic" serves ATP from tables of the calibrated MitoCell model: a cell's
+    mitochondrial mass sets its oxidative capacity, shortfalls fall back on glycolysis, and every
+    cell pays proton-leak fuel. physiology="linear" keeps the original ceiling
+    ESSENTIAL * min(1.25, 0.20 + 0.80 * cell_mito) with 1:1 fuel-to-service conversion.
+    """
+    if physiology not in ("bioenergetic", "linear"):
+        raise ValueError("physiology must be 'bioenergetic' or 'linear'")
+    tissue = TissueEnergetics(ESSENTIAL, OPTIONAL) if physiology == "bioenergetic" else None
+    burned = 0.0
     size = world.inlet.shape[1]
     tile_of, n_tiles = build_tile_map(width, height)
     tile_edges = build_tile_adjacency(width, height)
@@ -345,13 +357,21 @@ def run_mitochondrial_trial(
         flow = contacts * 0.06 * np.maximum(cell_stock[:, None] - cell_stock[None, :], 0.0)
         cell_stock += (1.0 - FLOW_LOSS) * flow.sum(axis=0) - flow.sum(axis=1)
 
-        # Functional mitochondrial capacity gates how much fuel converts to ESSENTIAL ATP!
-        mito_eff = np.minimum(1.25, 0.20 + 0.80 * cell_mito)
-        ess_cap = ESSENTIAL * mito_eff
-        served = np.minimum(ess_cap, cell_stock)
-        cell_stock -= served
-        work = np.minimum(OPTIONAL * mito_eff, np.maximum(cell_stock - reserve_target, 0.0))
-        cell_stock -= work
+        if tissue is None:
+            # Original linear ceiling: functional mitochondria gate fuel-to-ATP conversion 1:1.
+            mito_eff = np.minimum(1.25, 0.20 + 0.80 * cell_mito)
+            ess_cap = ESSENTIAL * mito_eff
+            served = np.minimum(ess_cap, cell_stock)
+            cell_stock -= served
+            work = np.minimum(OPTIONAL * mito_eff, np.maximum(cell_stock - reserve_target, 0.0))
+            cell_stock -= work
+            burned += float(served.sum() + work.sum())
+        else:
+            out = tissue.serve(cell_mito, cell_stock, reserve_target)
+            served, work = out["essential"], out["optional"]
+            fuel_used = out["fuel_essential"] + out["fuel_optional"]
+            cell_stock -= fuel_used
+            burned += float(fuel_used.sum())
 
         c_leak = CARRY_COST * cell_stock
         cell_stock -= c_leak
@@ -379,8 +399,7 @@ def run_mitochondrial_trial(
         + 0.45 * size
         - final_total
         - (
-            essential
-            + optional
+            burned
             + cell_carry
             + glial_carry
             + forwarding
@@ -407,7 +426,7 @@ def run_mitochondrial_trial(
     }
 
 
-def run_mitochondrial_suite(seeds: int = 16) -> dict:
+def run_mitochondrial_suite(seeds: int = 16, physiology: str = "bioenergetic") -> dict:
     arms = ("static_no_mito", "uniform_diff", "miro_only", "mito_yoked", "mito_full")
     rows = []
     for seed in range(30_000, 30_000 + seeds):
@@ -420,19 +439,21 @@ def run_mitochondrial_suite(seeds: int = 16) -> dict:
                     "profile": p,
                     "arms": {
                         "static_no_mito": run_mitochondrial_trial(
-                            w, LOCKED_SETTING, tr, use_miro=False, use_tnt=False, seed=seed
+                            w, LOCKED_SETTING, tr, use_miro=False, use_tnt=False, seed=seed, physiology=physiology
                         ),
                         "uniform_diff": run_mitochondrial_trial(
-                            w, LOCKED_SETTING, tr, use_miro=False, use_tnt=False, uniform_diff=True, seed=seed
+                            w, LOCKED_SETTING, tr, use_miro=False, use_tnt=False, uniform_diff=True, seed=seed,
+                            physiology=physiology,
                         ),
                         "miro_only": run_mitochondrial_trial(
-                            w, LOCKED_SETTING, tr, use_miro=True, use_tnt=False, seed=seed
+                            w, LOCKED_SETTING, tr, use_miro=True, use_tnt=False, seed=seed, physiology=physiology
                         ),
                         "mito_yoked": run_mitochondrial_trial(
-                            w, LOCKED_SETTING, tr, use_miro=True, use_tnt=True, yoked_routing=True, seed=seed
+                            w, LOCKED_SETTING, tr, use_miro=True, use_tnt=True, yoked_routing=True, seed=seed,
+                            physiology=physiology,
                         ),
                         "mito_full": run_mitochondrial_trial(
-                            w, LOCKED_SETTING, tr, use_miro=True, use_tnt=True, seed=seed
+                            w, LOCKED_SETTING, tr, use_miro=True, use_tnt=True, seed=seed, physiology=physiology
                         ),
                     },
                 }
@@ -453,15 +474,16 @@ def run_mitochondrial_suite(seeds: int = 16) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seeds", type=int, default=16)
+    parser.add_argument("--physiology", choices=("bioenergetic", "linear"), default="bioenergetic")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     args = parser.parse_args()
 
-    res = run_mitochondrial_suite(seeds=args.seeds)
+    res = run_mitochondrial_suite(seeds=args.seeds, physiology=args.physiology)
     if args.format == "json":
         print(json.dumps(res, indent=2, allow_nan=False))
         return
 
-    print(f"\n=== MITOCHONDRIAL DYNAMICS (Miro Ca2+-Anchoring + Astrocytic TNT Rescue) ===")
+    print(f"\n=== MITOCHONDRIAL DYNAMICS (Miro Ca2+-Anchoring + Astrocytic TNT Rescue, {args.physiology}) ===")
     print(f"Max ledger error (fuel & organelle): {res['max_ledger_error']:.3e}")
     for arm, m in res["summary"].items():
         print(
