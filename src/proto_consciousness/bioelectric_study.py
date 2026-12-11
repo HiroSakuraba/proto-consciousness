@@ -180,6 +180,27 @@ def regenerate(body: Body, *, octanol_hours: int = 0, days: int = REGEN_DAYS, bl
     return body
 
 
+def _remap_junctions(t: BioelectricTissue, src: np.ndarray) -> np.ndarray:
+    """Per-edge junction settings after regrowth.
+
+    A new edge whose two cells come from an existing edge copies it. One whose cells come
+    from the same source cell (a stretched cell and its copy), or from non-neighbours,
+    takes the weaker of the two source cells' most open junction: a fully blocked patch
+    stays blocked inside, and a cell that was only blocked on one side stays open to its
+    own copy.
+    """
+    lookup = {(int(min(a, b)), int(max(a, b))): j for (a, b), j in zip(t.edges, t.junction)}
+    best = np.zeros(t.n)
+    np.maximum.at(best, t.edges[:, 0], t.junction)
+    np.maximum.at(best, t.edges[:, 1], t.junction)
+    out = np.empty(len(t.edges))
+    for k, (a, b) in enumerate(t.edges):
+        sa, sb = int(src[a]), int(src[b])
+        key = (min(sa, sb), max(sa, sb))
+        out[k] = lookup[key] if key in lookup else min(best[sa], best[sb])
+    return out
+
+
 def regrow(body: Body, days: int = MATURE_DAYS) -> Body:
     """Restore full length: the fragment's two ends keep their size, its middle stretches (regrowth).
 
@@ -197,7 +218,11 @@ def regrow(body: Body, days: int = MATURE_DAYS) -> Body:
     source_col = np.where(full < e, lo + full,
                           np.where(full >= plan.width - e, hi - (plan.width - 1 - full), middle)).astype(int)
     src = rows * plan.width + source_col[cols]
-    t.v, t.x, t.s, t.r = t.v[src].copy(), t.x[src].copy(), t.s[src].copy(), t.r[src].copy()
+    # Every per-cell state and perturbation moves with the cells it belongs to (a patch or
+    # clamp lands where its cells land). The genomic bias is positional and stays put.
+    for name in ("v", "x", "s", "r", "g_leak_scale", "kir_scale", "x_clamp"):
+        setattr(t, name, getattr(t, name)[src].copy())
+    t.junction = _remap_junctions(t, src)
     t.alive = np.ones(t.n, dtype=bool)
     t.c = np.ones(t.n)
     body.step(24 * days)
