@@ -1,4 +1,11 @@
+import importlib.util
+
+import pytest
+
 from proto_consciousness import betse_bridge as bb
+
+needs_betse = pytest.mark.skipif(importlib.util.find_spec("betse") is None,
+                                 reason="live co-simulation needs BETSE 1.5 installed")
 
 
 def test_bio_betse_surrogate_closes_betse_disagreements():
@@ -9,6 +16,7 @@ def test_bio_betse_surrogate_closes_betse_disagreements():
     assert c["insular_spread_present_in_BIO_BETSE"]
 
 
+@needs_betse
 def test_live_betse_cosim_focal_brownout_and_rescue():
     ctrl = bb.run_live_betse_cosim("control")
     brown = bb.run_live_betse_cosim("focal_brownout")
@@ -18,6 +26,7 @@ def test_live_betse_cosim_focal_brownout_and_rescue():
     assert brown["final"]["lesion_vm_mV"] - rescue["final"]["lesion_vm_mV"] > 15.0
 
 
+@needs_betse
 def test_live_betse_plastic_gj_compartments():
     res = bb.run_plastic_gj_betse_study()
     c = res["checks"]
@@ -28,6 +37,7 @@ def test_live_betse_plastic_gj_compartments():
     assert c["plastic_more_polarized_than_uniform_mV"] > 5.0
 
 
+@needs_betse
 def test_paracrine_ion_channel_relay_surrogate_and_betse():
     res = bb.run_paracrine_betse_study()
     c = res["checks"]

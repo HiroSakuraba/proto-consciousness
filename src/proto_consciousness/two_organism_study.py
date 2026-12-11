@@ -1,0 +1,480 @@
+"""Two model organisms on one cell model: neurons and non-neurons in one tissue.
+
+Tissue: a 4 x 2 sheet of patches. Each patch holds 16 glutamatergic and 4 GABAergic base
+neurons, one astrocyte and one progenitor (OPC-like), all built from ``cell_model`` profiles,
+sharing that patch's extracellular K+, glutamate and lactate. Astrocytes are Cx43-coupled to
+neighbouring patches; progenitors receive AMPA synapses from local excitatory neurons.
+
+Experiments
+1. Cell identity: the step-current protocol on each base type against literature targets.
+2. Hebbian assemblies: four items (one per column) are stimulated in turn while E->E synapses
+   learn by STDP with synaptic scaling. Assembly strength = within-item / between-item weight.
+3. Working memory with Miller-style beta control: cue an item, present a distractor from
+   another column mid-delay, then a non-specific probe; decode the cued item from the probe
+   response. Arms: no beta; global beta (beta high everywhere through the delay, Lundqvist 2016
+   style); spatial beta (beta held high only over the columns not being remembered,
+   Lundqvist 2023 "spatial computing"). The probe always has beta off everywhere, so the
+   readout never uses the controller's knowledge. Glial arms rerun spatial beta with astrocyte
+   Kir4.1 knocked out, or Cx43 knocked out.
+4. Latent-space probe: the same measurements (participation ratio, TWO-NN dimension, item
+   decoding, cross-organism RSA) applied to (a) neural population activity, (b) cell-type
+   space, (c) the glial/extracellular state.
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import gzip
+import json
+import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+from . import cell_model as cm
+from . import latent_probe as lp
+
+COLS, ROWS = 4, 2
+N_E, N_I = 16, 4
+DT = 0.05                     # ms
+BIN = 25.0                    # ms, recording bin
+CALIBRATION_SEEDS = [0, 1, 2, 3]
+EVAL_SEEDS = [30000 + i for i in range(6)]
+
+# synaptic weights: conductance density increment per presynaptic spike (mS/cm2)
+W_EE, W_EE_FAR, W_EI, W_IE, W_II, W_EP = 0.008, 0.0015, 0.01, 0.06, 0.006, 0.01
+W_MAX = 0.03
+A_PLUS, A_MINUS = 0.06, 0.025      # triplet STDP (relative to W_MAX); LTD/LTP crossover near 8-10 Hz
+TARGET_HZ, SCALE_RATE = 2.5, 0.01  # synaptic scaling every 100 ms
+P_EE, P_EE_FAR, P_EI, P_IE, P_II, P_EP = 0.4, 0.08, 0.5, 0.6, 0.4, 0.5
+
+I_BG, I_NOISE, I_CUE, I_PROBE = 0.22, 0.9, 1.5, 0.9   # uA/cm2
+I_TRAIN = 1.5                                        # uA/cm2, item drive while assemblies learn
+BETA_AMP, BETA_HZ, BETA_BURST_RATE, BETA_CYCLES = 4.0, 20.0, 30.0, 3
+
+T_CUE = (200.0, 450.0)
+T_DISTRACT = (750.0, 900.0)
+T_PROBE = (1350.0, 1500.0)
+T_END = 1550.0
+
+ARMS = ("no_beta", "global_beta", "spatial_beta", "spatial_beta_kir41_ko", "spatial_beta_cx43_ko")
+
+
+# ---------------------------------------------------------------------------
+# Tissue
+# ---------------------------------------------------------------------------
+
+def build_tissue(seed: int, *, astro_profile: cm.Profile = cm.ASTROCYTE) -> cm.Population:
+    rng = np.random.default_rng(seed)
+    n_patch = COLS * ROWS
+    e_prof, i_prof = cm.NEURON_E, cm.NEURON_I
+    profiles, patch = [], []
+    for p in range(n_patch):
+        profiles += [e_prof] * N_E + [i_prof] * N_I + [astro_profile, cm.PROGENITOR]
+        patch += [p] * (N_E + N_I + 2)
+    patch = np.array(patch)
+    edges = [(r * COLS + c, r * COLS + c + 1) for r in range(ROWS) for c in range(COLS - 1)]
+    edges += [(c, COLS + c) for c in range(COLS)]
+    pop = cm.Population(profiles, patch=patch, n_patches=n_patch,
+                        ecs_volume_pl=np.full(n_patch, 2.2 * (N_E + N_I)),
+                        patch_edges=np.array(edges), rng=rng, jitter=0.08)
+    n = pop.n
+    col = patch % COLS
+    pr, pc = patch // COLS, col
+    same = patch[:, None] == patch[None, :]
+    near = (np.abs(pr[:, None] - pr[None, :]) + np.abs(pc[:, None] - pc[None, :])) == 1
+    e, i = pop.is_exc, pop.is_inh
+    u = rng.random((n, n))
+    no_self = ~np.eye(n, dtype=bool)
+
+    def draw(post, pre, p_same, p_near, w_same, w_near):
+        m = (post[:, None] & pre[None, :] & no_self)
+        c_same = m & same & (u < p_same)
+        c_near = m & near & (u < p_near)
+        w = np.where(c_same, w_same, 0.0) + np.where(c_near, w_near, 0.0)
+        return w * rng.uniform(0.6, 1.4, (n, n)), c_same | c_near
+
+    w_ee, c_ee = draw(e, e, P_EE, P_EE_FAR, W_EE, W_EE_FAR)
+    w_ei, c_ei = draw(i, e, P_EI, 0.2, W_EI, 0.5 * W_EI)
+    w_ep, c_ep = draw(pop.is_prog, e, P_EP, 0.0, W_EP, 0.0)
+    w_ie, c_ie = draw(e, i, P_IE, 0.0, W_IE, 0.0)
+    w_ii, c_ii = draw(i, i, P_II, 0.0, W_II, 0.0)
+    w_ip, c_ip = draw(pop.is_prog, i, 0.3, 0.0, 0.5 * W_IE, 0.0)
+    pop.w_ampa = w_ee + w_ei + w_ep
+    pop.w_gaba = w_ie + w_ii + w_ip
+    pop.conn = c_ee | c_ei | c_ep | c_ie | c_ii | c_ip
+    pop.plastic = c_ee
+    # gap junctions: astrocytes between neighbouring patches (Cx43); interneurons within a patch (Cx36)
+    astro = np.flatnonzero(pop.is_astro)
+    pairs = np.array([(astro[a], astro[b]) for a, b in edges])
+    pop.add_gap_junctions(pairs, "cx43")
+    ii = np.flatnonzero(i)
+    ip = np.array([(a, b) for a in ii for b in ii if a < b and patch[a] == patch[b]])
+    pop.add_gap_junctions(ip, "cx36")
+    pop.column = col
+    return pop
+
+
+def knockout(pop: cm.Population, part: str, cells: np.ndarray) -> None:
+    k = cm.PART_NAMES.index(part)
+    pop.expr[cells, k] = 0.0
+    pop.g[part] = pop.expr[:, k] * cm.PARTS[part][1]
+    pop.lvl[part] = pop.expr[:, k]
+    if part in ("cx43", "cx36"):
+        pop.gj_mask(cells, 0.0)
+
+
+# ---------------------------------------------------------------------------
+# Running
+# ---------------------------------------------------------------------------
+
+class Runner:
+    def __init__(self, pop: cm.Population, seed: int):
+        self.pop = pop
+        self.rng = np.random.default_rng(seed + 991)
+        self.noise = np.zeros(pop.n)
+        self.beta_phase_end = np.zeros(pop.n_patches)   # ms when the current burst ends (per patch)
+        self.beta_start = np.zeros(pop.n_patches)
+
+    def beta_drive(self, beta_on: np.ndarray) -> np.ndarray:
+        """Brief 20 Hz beta bursts (3 cycles) onto each patch's interneurons, started at random
+        while beta is on for that patch."""
+        pop, t = self.pop, self.pop.t
+        start = beta_on & (t >= self.beta_phase_end) & (self.rng.random(pop.n_patches) < BETA_BURST_RATE * DT * 1e-3)
+        dur = BETA_CYCLES * 1000.0 / BETA_HZ
+        self.beta_start = np.where(start, t, self.beta_start)
+        self.beta_phase_end = np.where(start, t + dur, self.beta_phase_end)
+        active = beta_on & (t < self.beta_phase_end)
+        ph = 2 * np.pi * BETA_HZ * 1e-3 * (t - self.beta_start)
+        env = np.where(active, 0.5 * (1 - np.cos(ph)), 0.0)
+        return np.where(pop.is_inh, BETA_AMP * env[pop.patch], 0.0)
+
+    def run(self, duration: float, stim: callable, beta_on: callable, *, learn: bool = False,
+            scale: bool | None = None, record: bool = True, scale_every: float = 100.0) -> dict:
+        """Advance the tissue. ``learn`` gates STDP (a third factor: plasticity is on only while a
+        stimulus is attended); ``scale`` runs homeostatic synaptic scaling (defaults to ``learn``)."""
+        scale = learn if scale is None else scale
+        pop = self.pop
+        steps = int(round(duration / DT))
+        per_bin = int(round(BIN / DT))
+        e_idx = np.flatnonzero(pop.is_exc)
+        rates, glia, lfp = [], [], []
+        counts = np.zeros(len(e_idx))
+        col_spk = np.zeros(COLS)
+        astro = np.flatnonzero(pop.is_astro)
+        tau_n = 5.0
+        a = np.exp(-DT / tau_n)
+        sig = I_NOISE * np.sqrt(1 - a * a)
+        next_scale = pop.t + scale_every
+        for k in range(steps):
+            t = pop.t
+            self.noise = a * self.noise + sig * self.rng.normal(0.0, 1.0, pop.n)
+            i_ext = np.where(pop.is_neuron, I_BG + self.noise, 0.0) + stim(t)
+            b = self.beta_drive(beta_on(t))
+            s = pop.step(DT, i_ext, b, learn=learn, w_max=W_MAX, a_plus=A_PLUS, a_minus=A_MINUS)
+            if record:
+                counts += s[e_idx]
+                col_spk += np.bincount(pop.column[s & pop.is_exc], minlength=COLS)
+                if (k + 1) % int(round(1.0 / DT)) == 0:
+                    lfp.append(col_spk.copy())
+                    col_spk[:] = 0
+                if (k + 1) % per_bin == 0:
+                    rates.append(counts * 1000.0 / BIN)
+                    counts = np.zeros(len(e_idx))
+                    glia.append(np.concatenate([pop.v[astro], pop.k_o, pop.astro_ca[astro], pop.glu_o,
+                                                pop.lac_o, pop.atp[astro]]))
+            if scale and pop.t >= next_scale:
+                pop.synaptic_scaling(target_hz=TARGET_HZ, rate=SCALE_RATE)
+                next_scale += scale_every
+        return {"rates": np.array(rates), "glia": np.array(glia), "lfp": np.array(lfp)}
+
+
+def column_cells(pop: cm.Population, c: int) -> np.ndarray:
+    return pop.is_exc & (pop.column == c)
+
+
+def stim_item(pop: cm.Population, c: int, amp: float) -> np.ndarray:
+    return np.where(column_cells(pop, c), amp, 0.0)
+
+
+def assembly_strength(pop: cm.Population) -> float:
+    e = pop.is_exc
+    same = (pop.column[:, None] == pop.column[None, :])
+    w = pop.w_ampa
+    m = pop.plastic
+    within = w[m & same].mean()
+    between = w[m & ~same].mean() if (m & ~same).any() else np.nan
+    del e
+    return float(within / between)
+
+
+def train(seed: int, reps: int = 10) -> tuple[cm.Population, dict]:
+    pop = build_tissue(seed)
+    r = Runner(pop, seed)
+    off = lambda t: np.zeros(pop.n_patches, dtype=bool)  # noqa: E731
+    r.run(500.0, lambda t: 0.0, off, record=False)
+    before = assembly_strength(pop)
+    order_rng = np.random.default_rng(seed + 5)
+    for _ in range(reps):
+        for c in order_rng.permutation(COLS):
+            st = stim_item(pop, int(c), I_TRAIN)
+            r.run(T_CUE[1] - T_CUE[0], lambda t, st=st: st, off, learn=True, record=False)
+            r.run(100.0, lambda t: 0.0, off, learn=False, scale=True, record=False)
+    r.run(300.0, lambda t: 0.0, off, record=False)
+    return pop, {"assembly_before": before, "assembly_after": assembly_strength(pop),
+                 "mean_rate_e": float(pop.rate_est[pop.is_exc].mean())}
+
+
+def beta_schedule(arm: str, cue: int, pop: cm.Population):
+    cued_patch = (np.arange(pop.n_patches) % COLS) == cue
+    allp = np.ones(pop.n_patches, dtype=bool)
+    none = np.zeros(pop.n_patches, dtype=bool)
+    if arm == "no_beta":
+        return lambda t: none
+    if arm == "global_beta":
+        return lambda t: allp if T_CUE[1] <= t - pop.t0 < T_PROBE[0] else none
+    # spatial: beta held over the columns not being remembered, from cue to probe
+    return lambda t: ~cued_patch if T_CUE[0] <= t - pop.t0 < T_PROBE[0] else none
+
+
+def wm_trial(trained: cm.Population, seed: int, arm: str, cue: int, distractor: int, trial_seed: int) -> dict:
+    pop = copy.deepcopy(trained)
+    if arm.endswith("kir41_ko"):
+        knockout(pop, "kir41", pop.is_astro)
+    if arm.endswith("cx43_ko"):
+        knockout(pop, "cx43", pop.is_astro)
+    pop.t0 = pop.t
+    r = Runner(pop, trial_seed)
+    s_cue = stim_item(pop, cue, I_CUE)
+    s_dis = stim_item(pop, distractor, I_CUE)
+    s_probe = np.where(pop.is_exc, I_PROBE, 0.0)
+
+    def stim(t):
+        x = t - pop.t0
+        if T_CUE[0] <= x < T_CUE[1]:
+            return s_cue
+        if T_DISTRACT[0] <= x < T_DISTRACT[1]:
+            return s_dis
+        if T_PROBE[0] <= x < T_PROBE[1]:
+            return s_probe
+        return 0.0
+
+    rec = r.run(T_END, stim, beta_schedule(arm, cue, pop))
+    e_col = pop.column[pop.is_exc]
+    b0, b1 = int(T_PROBE[0] / BIN), int((T_PROBE[1] + 50) / BIN)
+    probe_rates = np.array([rec["rates"][b0:b1, e_col == c].mean() for c in range(COLS)])
+    d0, d1 = int((T_DISTRACT[0]) / BIN), int((T_DISTRACT[1]) / BIN)
+    dis_rate = float(rec["rates"][d0:d1, e_col == distractor].mean())
+    decoded = int(np.argmax(probe_rates))
+    others = [c for c in range(COLS) if c != cue]
+    tot = probe_rates.sum()
+    # gamma: E spike counts per column at 1 ms, delay period, relative 30-80 Hz power
+    lfp = rec["lfp"][int(T_CUE[1]):int(T_PROBE[0])].sum(axis=1)
+    x = lfp - lfp.mean()
+    f = np.fft.rfftfreq(len(x), 1e-3)
+    psd = np.abs(np.fft.rfft(x)) ** 2
+    gamma = float(psd[(f >= 30) & (f <= 80)].sum() / max(psd[(f >= 4) & (f <= 200)].sum(), 1e-12))
+    return {"seed": seed, "arm": arm, "cue": cue, "distractor": distractor, "decoded": decoded,
+            "correct": decoded == cue, "probe_rates": probe_rates.tolist(),
+            "memory_index": float((probe_rates[cue] - probe_rates[others].mean()) / max(tot, 1e-9)),
+            "distractor_index": float((probe_rates[distractor] - np.mean([probe_rates[c] for c in others if c != distractor]))
+                                      / max(tot, 1e-9)),
+            "distractor_evoked_Hz": dis_rate, "delay_gamma_fraction": gamma,
+            "mean_k_o": float(rec["glia"][:, COLS * ROWS:2 * COLS * ROWS].mean()),
+            "max_k_o": float(rec["glia"][:, COLS * ROWS:2 * COLS * ROWS].max()),
+            "astro_v": float(rec["glia"][:, :COLS * ROWS].mean()),
+            "rates": rec["rates"].astype(np.float32), "glia": rec["glia"].astype(np.float32)}
+
+
+def run_seed(seed: int, trials_per_cue: int = 2) -> dict:
+    t0 = time.perf_counter()
+    trained, tr = train(seed)
+    rows = []
+    rng = np.random.default_rng(seed + 77)
+    for cue in range(COLS):
+        for k in range(trials_per_cue):
+            dis = int(rng.choice([c for c in range(COLS) if c != cue]))
+            for arm in ARMS:
+                rows.append(wm_trial(trained, seed, arm, cue, dis, trial_seed=seed * 100 + cue * 10 + k))
+    # progenitor activity signal accumulated during training (activity-dependent cue for later fate)
+    prog = trained.diff_signal[trained.is_prog]
+    return {"seed": seed, "train": tr, "trials": rows, "progenitor_signal": prog.tolist(),
+            "elapsed_s": time.perf_counter() - t0}
+
+
+# ---------------------------------------------------------------------------
+# Cell identity and cell-type space
+# ---------------------------------------------------------------------------
+
+CELL_TYPES = cm.CELL_TYPES
+FEATURES = ("rest_mV", "input_resistance_MOhm", "tau_ms", "sag_ratio", "rheobase_pA", "max_rate_Hz",
+            "fi_slope_Hz_per_pA", "ap_threshold_mV", "ap_peak_mV", "ap_halfwidth_ms", "ahp_mV",
+            "adaptation_index", "rectification")
+
+
+def cell_identity() -> dict:
+    feats = cm.ephys_batch([(p, None) for p in CELL_TYPES.values()])
+    return {name: {"features": f, "score": cm.score_features(f, cm.TARGETS[name])}
+            for name, f in zip(CELL_TYPES, feats)}
+
+
+def cell_type_space(seed: int, per_type: int = 10, jitter: float = 0.25) -> dict:
+    rng = np.random.default_rng(seed)
+    cells, labels = [], []
+    for name, prof in CELL_TYPES.items():
+        for _ in range(per_type):
+            cells.append((prof, rng.lognormal(0.0, jitter, len(cm.PART_NAMES))))
+            labels.append(name)
+    feats = cm.ephys_batch(cells, settle_ms=800.0, step_ms=600.0)
+    expr = np.array([p.vector() * f for p, f in cells])
+    ep = np.array([[f[k] if np.isfinite(f[k]) else 0.0 for k in FEATURES] for f in feats])
+    spk = np.array([[1.0 if f["spiking"] else 0.0] for f in feats])
+    x = np.hstack([np.log(expr + 0.01), ep, spk])
+    return {"seed": seed, "x": x.tolist(), "labels": labels, "features": feats}
+
+
+# ---------------------------------------------------------------------------
+# Latent-space probe across the three levels
+# ---------------------------------------------------------------------------
+
+PHASES = {"cue": (T_CUE[0], T_CUE[1]), "early_delay": (T_CUE[1], T_DISTRACT[0]),
+          "late_delay": (T_DISTRACT[1] + 100, T_PROBE[0]), "probe": (T_PROBE[0], T_PROBE[1] + 50)}
+
+
+def latent_analysis(seed_results: list[dict], type_spaces: list[dict], arm: str = "spatial_beta") -> dict:
+    out = {}
+    for level in ("neural", "glial"):
+        xs, labels, groups, per_seed = [], [], [], []
+        for sr in seed_results:
+            trials = [t for t in sr["trials"] if t["arm"] == arm]
+            means = []
+            for cue in range(COLS):
+                for ph, (a, b) in PHASES.items():
+                    rows = []
+                    for t in trials:
+                        if t["cue"] != cue:
+                            continue
+                        m = np.asarray(t["rates"] if level == "neural" else t["glia"])
+                        seg = m[int(a / BIN):int(b / BIN)]
+                        rows.append(seg.mean(axis=0))
+                        if ph == "late_delay":
+                            xs.append(seg.mean(axis=0))
+                            labels.append(cue)
+                            groups.append(sr["seed"])
+                    means.append(np.mean(rows, axis=0))
+            per_seed.append(np.array(means))
+        # within-seed samples for dimension/decoding (features differ by seed for neurons, so
+        # dimension and decoding are computed per seed and averaged; RSA compares seeds)
+        dims, decs = [], []
+        for sr in seed_results:
+            trials = [t for t in sr["trials"] if t["arm"] == arm]
+            samples, labs, grp = [], [], []
+            for j, t in enumerate(trials):
+                m = np.asarray(t["rates"] if level == "neural" else t["glia"])
+                a, b = PHASES["late_delay"]
+                for row in m[int(a / BIN):int(b / BIN)]:
+                    samples.append(row)
+                    labs.append(t["cue"])
+                    grp.append(j)
+            pr = lp.probe(np.array(samples), np.array(labs), np.array(grp))
+            dims.append(pr)
+            decs.append(pr["decode"]["accuracy"])
+        out[level] = {"participation_ratio": float(np.mean([d["participation_ratio"] for d in dims])),
+                      "pr_fraction": float(np.mean([d["pr_fraction"] for d in dims])),
+                      "dim90": float(np.mean([d["dim90"] for d in dims])),
+                      "twonn": float(np.nanmean([d["twonn"] for d in dims])),
+                      "features": dims[0]["features"],
+                      "late_delay_item_decoding": float(np.mean(decs)), "chance": 1.0 / COLS,
+                      "rsa_stability": lp.rsa_stability(per_seed)}
+    xs = np.vstack([np.array(ts["x"]) for ts in type_spaces])
+    labs = np.concatenate([ts["labels"] for ts in type_spaces])
+    grp = np.concatenate([[ts["seed"]] * len(ts["labels"]) for ts in type_spaces])
+    pr = lp.probe(xs, labs, grp)
+    neuron = np.array([lab.startswith("neuron") for lab in labs])
+    per_seed = []
+    for ts in type_spaces:
+        x = np.array(ts["x"])
+        lab = np.array(ts["labels"])
+        per_seed.append(np.array([x[lab == name].mean(axis=0) for name in CELL_TYPES]))
+    out["cell_type"] = {"participation_ratio": pr["participation_ratio"], "pr_fraction": pr["pr_fraction"],
+                        "dim90": pr["dim90"], "twonn": pr["twonn"], "features": pr["features"],
+                        "type_decoding": pr["decode"]["accuracy"], "chance": pr["decode"]["chance"],
+                        "neuron_vs_non_neuron_decoding": lp.decode(lp.standardize(xs), neuron, grp)["accuracy"],
+                        "rsa_stability": lp.rsa_stability(per_seed)}
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Summary
+# ---------------------------------------------------------------------------
+
+def _ci(v: list[float], seed: int = 0) -> list[float]:
+    v = np.asarray(v, dtype=float)
+    rng = np.random.default_rng(seed)
+    bs = [rng.choice(v, len(v)).mean() for _ in range(2000)]
+    return [float(np.quantile(bs, 0.025)), float(np.quantile(bs, 0.975))]
+
+
+def summarize(seed_results: list[dict]) -> dict:
+    out = {"train": {k: float(np.mean([s["train"][k] for s in seed_results])) for k in seed_results[0]["train"]}}
+    arms = {}
+    for arm in ARMS:
+        per_seed = {k: [] for k in ("correct", "memory_index", "distractor_index", "distractor_evoked_Hz",
+                                     "delay_gamma_fraction", "mean_k_o", "max_k_o", "astro_v")}
+        for s in seed_results:
+            tr = [t for t in s["trials"] if t["arm"] == arm]
+            for k in per_seed:
+                per_seed[k].append(float(np.mean([t[k] for t in tr])))
+        arms[arm] = {k: {"mean": float(np.mean(v)), "ci95": _ci(v)} for k, v in per_seed.items()}
+    out["arms"] = arms
+    paired = {}
+    for a, b in (("spatial_beta", "no_beta"), ("spatial_beta", "global_beta"), ("global_beta", "no_beta"),
+                 ("spatial_beta_kir41_ko", "spatial_beta"), ("spatial_beta_cx43_ko", "spatial_beta")):
+        for k in ("correct", "memory_index", "distractor_index", "max_k_o"):
+            d = []
+            for s in seed_results:
+                ta = [t[k] for t in s["trials"] if t["arm"] == a]
+                tb = [t[k] for t in s["trials"] if t["arm"] == b]
+                d.append(float(np.mean(ta) - np.mean(tb)))
+            paired[f"{a}-{b}:{k}"] = {"mean": float(np.mean(d)), "ci95": _ci(d)}
+    out["paired"] = paired
+    out["progenitor_signal"] = float(np.mean([np.mean(s["progenitor_signal"]) for s in seed_results]))
+    return out
+
+
+def _strip(sr: dict) -> dict:
+    sr = dict(sr)
+    sr["trials"] = [{k: v for k, v in t.items() if k not in ("rates", "glia")} for t in sr["trials"]]
+    return sr
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--seeds", default="eval")
+    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--trials-per-cue", type=int, default=2)
+    ap.add_argument("--out", default="docs/experiments/two-organism-results.json.gz")
+    a = ap.parse_args()
+    seeds = EVAL_SEEDS if a.seeds == "eval" else (CALIBRATION_SEEDS if a.seeds == "cal" else [int(x) for x in a.seeds.split(",")])
+    t0 = time.perf_counter()
+    with ProcessPoolExecutor(a.workers) as pool:
+        ident = pool.submit(cell_identity)
+        spaces = [pool.submit(cell_type_space, s) for s in seeds]
+        results = list(pool.map(run_seed, seeds, [a.trials_per_cue] * len(seeds)))
+        ident = ident.result()
+        spaces = [f.result() for f in spaces]
+    out = {"study": "two_organism", "seeds": seeds, "elapsed_s": time.perf_counter() - t0,
+           "cell_identity": ident, "summary": summarize(results),
+           "latent": latent_analysis(results, spaces),
+           "per_seed": [_strip(r) for r in results],
+           "cell_type_space": [{k: v for k, v in s.items() if k != "x"} for s in spaces]}
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(a.out, "wt") as fh:
+        json.dump(out, fh, default=float)
+    print(json.dumps({"summary": out["summary"], "latent": out["latent"]}, indent=1, default=float))
+
+
+if __name__ == "__main__":
+    main()
