@@ -77,3 +77,21 @@ def test_tissue_runs_and_beta_recruits_interneurons():
     count(False, 150.0)
     assert count(True, 300.0) > count(False, 300.0)
     assert 2.0 < pop.k_o.mean() < 8.0 and np.all(pop.atp > 1.0)
+
+
+def test_astrocyte_endfeet_dispose_of_absorbed_potassium():
+    pop = cm.Population([cm.ASTROCYTE], patch=np.zeros(1, dtype=int), n_patches=1, ecs_volume_pl=np.array([1e9]))
+    pop.k_i[:] = 145.0                          # after soaking up K+ from the extracellular space
+    for _ in range(40000):                      # 2 s
+        pop.step(0.05, np.zeros(1), np.zeros(1))
+    assert abs(pop.k_i[0] - cm.K_I_REST) < 3.0
+
+
+def test_paired_memory_removes_column_bias():
+    trials = []
+    for cue in range(T.COLS):
+        rates = [10.0 + c for c in range(T.COLS)]   # column c is always c Hz more excitable
+        rates[cue] += 4.0                            # remembered column gets +4 Hz
+        trials.append({"arm": "no_beta", "cue": cue, "distractor": (cue + 2) % T.COLS, "probe_rates": rates})
+    pm = T.paired_memory([{"trials": trials}])
+    assert abs(pm["no_beta"]["cued_Hz"]["mean"] - 4.0) < 1e-9

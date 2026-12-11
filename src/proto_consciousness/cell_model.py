@@ -43,7 +43,8 @@ MG_O = 1.0           # mM extracellular Mg2+
 # E->E short-term plasticity (Tsodyks-Markram, as in Mongillo et al. 2008). A small U keeps
 # spontaneous firing (a few Hz) from saturating facilitation, so a cue can leave a trace; release is
 # normalised by STP_NORM, the efficacy at that spontaneous rate, so baseline coupling is unchanged.
-STP_U, STP_TAU_F, STP_TAU_D, STP_NORM = 0.03, 1500.0, 200.0, 0.17
+ENDFOOT_RATE, K_I_REST = 2e-3, 130.0   # 1/ms astrocyte endfoot K+ release to blood; resting [K+]i
+STP_U, STP_TAU_F, STP_TAU_D, STP_NORM = 0.0208, 1536.0, 200.0, 0.117
 
 # ---------------------------------------------------------------------------
 # The shared parts list
@@ -110,7 +111,7 @@ NEURON = Profile(
 # First differentiation step inside the neuronal organism. A cortical circuit needs both a
 # glutamatergic and a GABAergic neuron, so the base neuron splits once here; every further
 # subclass (IT/ET, PV/SST/VIP/Lamp5) is a later move in the same expression space.
-NEURON_E = replace(NEURON, name="neuron_E", transmitter="glutamate")
+NEURON_E = replace(NEURON, name="neuron_E", transmitter="glutamate", expr=dict(NEURON.expr, km=0.58))
 NEURON_I = replace(
     NEURON, name="neuron_I", transmitter="gaba", kin=1.0, area_cm2=0.9e-4, volume_pl=2.5,
     expr=dict(NEURON.expr, kv3=1.0, kdr=1.5, km=0.0, sk=0.05, hcn=0.05, cx36=1.0, nav=1.0))
@@ -327,6 +328,9 @@ class Population:
         dk_i = -(i_k + i_gj) * to_pa * dt * FLUX / self.vol
         dna_i = -i_na * to_pa * dt * FLUX / self.vol
         self.k_i = np.clip(self.k_i + dk_i, 60.0, 160.0)
+        # astrocyte endfeet: Kir4.1 on perivascular endfeet hands excess K+ to the blood
+        # (spatial buffering's sink), so K+ taken up from the extracellular space can leave
+        self.k_i -= dt * ENDFOOT_RATE * self.is_astro * self.lvl["kir41"] * (self.k_i - K_I_REST)
         self.na_i = np.clip(self.na_i + dna_i, 3.0, 80.0)
         k_out_pa = np.bincount(self.patch, i_k * to_pa, self.n_patches)
         self.k_o = self.k_o + k_out_pa * dt * FLUX / self.ecs_volume_pl
@@ -428,7 +432,9 @@ class Population:
         - a synaptic budget per cell (heterosynaptic competition): each row of plastic weights is
           renormalised to its budget, so inputs that STDP strengthened gain at the expense of the
           others and assemblies become more selective instead of merely stronger;
-        - the budget itself scales slowly toward a target firing rate (Turrigiano scaling)."""
+        - the budget itself scales slowly toward a target firing rate (Turrigiano scaling);
+          with ``rate=0`` the budget is fixed, so learning can only move weight between a
+          cell's inputs and can never raise its total excitatory drive."""
         post = np.flatnonzero(self.is_exc)
         pl = self.plastic[post, :]
         w = np.where(pl, self.w_ampa[post, :], 0.0)
@@ -484,16 +490,19 @@ def ephys_batch(cells: list[tuple[Profile, np.ndarray | None]], *, dt: float = 0
         for j in np.flatnonzero(s):
             spikes[j].append(k * dt)
     out = []
-    j20, j100, jp = (int(np.where(STEPS_PA == x)[0][0]) for x in (-20, -100, 100))
+    j20, j100, jp, j0 = (int(np.where(STEPS_PA == x)[0][0]) for x in (-20, -100, 100, 0))
     last = int(100 / dt)
     for c, (prof, _) in enumerate(cells):
         o = c * n_s
         tr, rs, sp = trace[:, o:o + n_s], rest[o:o + n_s], spikes[o:o + n_s]
-        dv = tr[-last:, j20].mean() - rs[j20]
+        # every response is measured against the same cell given 0 pA at the same moment, so slow
+        # ion and ATP drift cancels (this matters for low-resistance cells such as astrocytes)
+        ref = tr[:, j0]
+        dv = (tr[-last:, j20] - ref[-last:]).mean()
         rin = dv / -20.0 * 1e3
-        tau = float(np.argmax(tr[:, j20] - rs[j20] <= 0.632 * dv) * dt) if dv < -0.05 else 0.0
-        v100 = tr[:, j100]
-        sag = float((v100.min() - v100[-last:].mean()) / (v100.min() - rs[j100])) if v100.min() < rs[j100] - 1 else 0.0
+        tau = float(np.argmax(tr[:, j20] - ref <= 0.632 * dv) * dt) if dv < -0.05 else 0.0
+        v100 = tr[:, j100] - ref
+        sag = float((v100.min() - v100[-last:].mean()) / v100.min()) if v100.min() < -1 else 0.0
         counts = np.array([len(x) for x in sp])
         fired = np.flatnonzero((counts > 0) & (STEPS_PA > 0))
         rheo = float(STEPS_PA[fired[0]]) if len(fired) else float("nan")
@@ -502,7 +511,8 @@ def ephys_batch(cells: list[tuple[Profile, np.ndarray | None]], *, dt: float = 0
                 "max_rate_Hz": float(counts.max() * 1000.0 / step_ms), "spiking": bool(len(fired)),
                 "fi_slope_Hz_per_pA": float("nan"), "ap_threshold_mV": float("nan"), "ap_peak_mV": float("nan"),
                 "ap_halfwidth_ms": float("nan"), "ahp_mV": float("nan"), "adaptation_index": float("nan"),
-                "rectification": float((tr[-1, jp] - rs[jp]) / 100.0 / ((tr[-1, j100] - rs[j100]) / -100.0))}
+                "rectification": float((tr[-last:, jp] - ref[-last:]).mean() / 100.0
+                                       / ((tr[-last:, j100] - ref[-last:]).mean() / -100.0))}
         if len(fired):
             j = fired[0]
             k0 = int(sp[j][0] / dt)

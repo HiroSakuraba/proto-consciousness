@@ -17,8 +17,9 @@ Experiments
    readout never uses the controller's knowledge. Glial arms rerun spatial beta with astrocyte
    Kir4.1 knocked out, or Cx43 knocked out.
 4. Latent-space probe: the same measurements (participation ratio, TWO-NN dimension, item
-   decoding, cross-organism RSA) applied to (a) neural population activity, (b) cell-type
-   space, (c) the glial/extracellular state.
+   decoding, cross-organism RSA) applied to (a) neural population activity, (b) synaptic
+   state (each excitatory cell's short-term release efficacy u*x), (c) the glial/extracellular
+   state and (d) cell-type space.
 """
 
 from __future__ import annotations
@@ -44,13 +45,14 @@ CALIBRATION_SEEDS = [0, 1, 2, 3]
 EVAL_SEEDS = [30000 + i for i in range(6)]
 
 # synaptic weights: conductance density increment per presynaptic spike (mS/cm2)
-W_EE, W_EE_FAR, W_EI, W_IE, W_II, W_EP = 0.008, 0.0015, 0.01, 0.06, 0.006, 0.01
-W_MAX = 0.03
+W_EE, W_EE_FAR, W_EI, W_IE, W_II, W_EP = 0.0203, 0.00386, 0.0168, 0.0535, 0.006, 0.01
+W_MAX = 0.035
 A_PLUS, A_MINUS = 0.06, 0.025      # triplet STDP (relative to W_MAX); LTD/LTP crossover near 8-10 Hz
-TARGET_HZ, SCALE_RATE = 2.5, 0.01  # synaptic scaling every 100 ms
+TARGET_HZ, SCALE_RATE = 2.5, 0.0   # 0: fixed synaptic budget per cell (pure heterosynaptic competition)
 P_EE, P_EE_FAR, P_EI, P_IE, P_II, P_EP = 0.4, 0.08, 0.5, 0.6, 0.4, 0.5
 
-I_BG, I_NOISE, I_CUE, I_PROBE = 0.22, 0.9, 1.5, 0.9   # uA/cm2
+I_BG, I_NOISE, I_CUE, I_PROBE = 0.189, 0.9, 2.11, 0.78   # uA/cm2 (working-memory regime found on calibration seeds 0-3)
+T_REST = 750.0                                       # ms of rest between training items
 I_TRAIN = 1.5                                        # uA/cm2, item drive while assemblies learn
 BETA_AMP, BETA_HZ, BETA_BURST_RATE, BETA_CYCLES = 4.0, 20.0, 30.0, 3
 
@@ -106,6 +108,8 @@ def build_tissue(seed: int, *, astro_profile: cm.Profile = cm.ASTROCYTE) -> cm.P
     pop.w_gaba = w_ie + w_ii + w_ip
     pop.conn = c_ee | c_ei | c_ep | c_ie | c_ii | c_ip
     pop.plastic = c_ee
+    # each cell's synaptic budget: the summed strength of its plastic E inputs at birth
+    pop.budget = np.where(pop.plastic, pop.w_ampa, 0.0)[pop.is_exc].sum(axis=1)
     # gap junctions: astrocytes between neighbouring patches (Cx43); interneurons within a patch (Cx36)
     astro = np.flatnonzero(pop.is_astro)
     pairs = np.array([(astro[a], astro[b]) for a, b in edges])
@@ -160,7 +164,7 @@ class Runner:
         steps = int(round(duration / DT))
         per_bin = int(round(BIN / DT))
         e_idx = np.flatnonzero(pop.is_exc)
-        rates, glia, lfp = [], [], []
+        rates, glia, lfp, syn = [], [], [], []
         counts = np.zeros(len(e_idx))
         col_spk = np.zeros(COLS)
         astro = np.flatnonzero(pop.is_astro)
@@ -185,10 +189,11 @@ class Runner:
                     counts = np.zeros(len(e_idx))
                     glia.append(np.concatenate([pop.v[astro], pop.k_o, pop.astro_ca[astro], pop.glu_o,
                                                 pop.lac_o, pop.atp[astro]]))
+                    syn.append(pop.stp_u[e_idx] * pop.stp_x[e_idx])   # release efficacy of each E cell's synapses
             if scale and pop.t >= next_scale:
                 pop.synaptic_scaling(target_hz=TARGET_HZ, rate=SCALE_RATE)
                 next_scale += scale_every
-        return {"rates": np.array(rates), "glia": np.array(glia), "lfp": np.array(lfp)}
+        return {"rates": np.array(rates), "glia": np.array(glia), "lfp": np.array(lfp), "syn": np.array(syn)}
 
 
 def column_cells(pop: cm.Population, c: int) -> np.ndarray:
@@ -210,7 +215,7 @@ def assembly_strength(pop: cm.Population) -> float:
     return float(within / between)
 
 
-def train(seed: int, reps: int = 10) -> tuple[cm.Population, dict]:
+def train(seed: int, reps: int = 6) -> tuple[cm.Population, dict]:
     pop = build_tissue(seed)
     r = Runner(pop, seed)
     off = lambda t: np.zeros(pop.n_patches, dtype=bool)  # noqa: E731
@@ -220,8 +225,8 @@ def train(seed: int, reps: int = 10) -> tuple[cm.Population, dict]:
     for _ in range(reps):
         for c in order_rng.permutation(COLS):
             st = stim_item(pop, int(c), I_TRAIN)
-            r.run(T_CUE[1] - T_CUE[0], lambda t, st=st: st, off, learn=True, record=False)
-            r.run(100.0, lambda t: 0.0, off, learn=False, scale=True, record=False)
+            r.run(T_CUE[1] - T_CUE[0], lambda t, st=st: st, off, learn=True, scale=False, record=False)
+            r.run(T_REST, lambda t: 0.0, off, learn=False, scale=True, record=False)
     r.run(300.0, lambda t: 0.0, off, record=False)
     return pop, {"assembly_before": before, "assembly_after": assembly_strength(pop),
                  "mean_rate_e": float(pop.rate_est[pop.is_exc].mean())}
@@ -285,7 +290,8 @@ def wm_trial(trained: cm.Population, seed: int, arm: str, cue: int, distractor: 
             "mean_k_o": float(rec["glia"][:, COLS * ROWS:2 * COLS * ROWS].mean()),
             "max_k_o": float(rec["glia"][:, COLS * ROWS:2 * COLS * ROWS].max()),
             "astro_v": float(rec["glia"][:, :COLS * ROWS].mean()),
-            "rates": rec["rates"].astype(np.float32), "glia": rec["glia"].astype(np.float32)}
+            "rates": rec["rates"].astype(np.float32), "glia": rec["glia"].astype(np.float32),
+            "syn": rec["syn"].astype(np.float32)}
 
 
 def run_seed(seed: int, trials_per_cue: int = 2) -> dict:
@@ -345,7 +351,7 @@ PHASES = {"cue": (T_CUE[0], T_CUE[1]), "early_delay": (T_CUE[1], T_DISTRACT[0]),
 
 def latent_analysis(seed_results: list[dict], type_spaces: list[dict], arm: str = "spatial_beta") -> dict:
     out = {}
-    for level in ("neural", "glial"):
+    for level, key in (("neural", "rates"), ("synaptic", "syn"), ("glial", "glia")):
         xs, labels, groups, per_seed = [], [], [], []
         for sr in seed_results:
             trials = [t for t in sr["trials"] if t["arm"] == arm]
@@ -356,7 +362,7 @@ def latent_analysis(seed_results: list[dict], type_spaces: list[dict], arm: str 
                     for t in trials:
                         if t["cue"] != cue:
                             continue
-                        m = np.asarray(t["rates"] if level == "neural" else t["glia"])
+                        m = np.asarray(t[key])
                         seg = m[int(a / BIN):int(b / BIN)]
                         rows.append(seg.mean(axis=0))
                         if ph == "late_delay":
@@ -372,7 +378,7 @@ def latent_analysis(seed_results: list[dict], type_spaces: list[dict], arm: str 
             trials = [t for t in sr["trials"] if t["arm"] == arm]
             samples, labs, grp = [], [], []
             for j, t in enumerate(trials):
-                m = np.asarray(t["rates"] if level == "neural" else t["glia"])
+                m = np.asarray(t[key])
                 a, b = PHASES["late_delay"]
                 for row in m[int(a / BIN):int(b / BIN)]:
                     samples.append(row)
@@ -440,13 +446,39 @@ def summarize(seed_results: list[dict]) -> dict:
                 d.append(float(np.mean(ta) - np.mean(tb)))
             paired[f"{a}-{b}:{k}"] = {"mean": float(np.mean(d)), "ci95": _ci(d)}
     out["paired"] = paired
+    out["paired_memory"] = paired_memory(seed_results)
     out["progenitor_signal"] = float(np.mean([np.mean(s["progenitor_signal"]) for s in seed_results]))
+    return out
+
+
+def paired_memory(seed_results: list[dict]) -> dict:
+    """Probe response of a column when it was cued minus its response when another column was
+    cued (Hz). Pairing within a column removes each column's own excitability, which the raw
+    argmax readout does not. Also the same quantity for the distractor column."""
+    out = {}
+    for arm in ARMS:
+        cued, dis = [], []
+        for s in seed_results:
+            tr = [t for t in s["trials"] if t["arm"] == arm]
+            pc, pd = [], []
+            for c in range(COLS):
+                when = [t["probe_rates"][c] for t in tr if t["cue"] == c]
+                other = [t["probe_rates"][c] for t in tr if t["cue"] != c]
+                pc.append(np.mean(when) - np.mean(other))
+                dwhen = [t["probe_rates"][c] for t in tr if t["distractor"] == c]
+                dother = [t["probe_rates"][c] for t in tr if t["distractor"] != c and t["cue"] != c]
+                if dwhen and dother:
+                    pd.append(np.mean(dwhen) - np.mean(dother))
+            cued.append(float(np.mean(pc)))
+            dis.append(float(np.mean(pd)))
+        out[arm] = {"cued_Hz": {"mean": float(np.mean(cued)), "ci95": _ci(cued), "per_seed": cued},
+                    "distractor_Hz": {"mean": float(np.mean(dis)), "ci95": _ci(dis)}}
     return out
 
 
 def _strip(sr: dict) -> dict:
     sr = dict(sr)
-    sr["trials"] = [{k: v for k, v in t.items() if k not in ("rates", "glia")} for t in sr["trials"]]
+    sr["trials"] = [{k: v for k, v in t.items() if k not in ("rates", "glia", "syn")} for t in sr["trials"]]
     return sr
 
 
