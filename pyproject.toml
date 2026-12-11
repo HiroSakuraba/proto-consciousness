@@ -12,6 +12,7 @@ dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+geometry = ["ripser>=0.6"]  # persistent homology in drift_geometry_study (skipped if absent)
 
 [project.scripts]
 proto-consciousness = "proto_consciousness.runner:main"
