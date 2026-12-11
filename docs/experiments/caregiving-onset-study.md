@@ -109,3 +109,5 @@ With context tagged at 95%, the context share falls to 5.4% and selectivity rise
 python -m proto_consciousness.caregiving_onset_study --seeds 30            # about 5 minutes
 python -m pytest -q tests/test_caregiving_onset_study.py
 ```
+
+The pass/fail verdicts above are also written, in the shared comparison format, to `caregiving-onset-study-predictions.json` (and under `"predictions"` in the CLI output).

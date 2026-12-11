@@ -1,0 +1,78 @@
+{
+ "P3.1": {
+  "estimate": 0.5735204430460765,
+  "interval_95": [
+   0.548319792662847,
+   0.5959198483152183
+  ],
+  "pass": true,
+  "note": "P15 minus P14 rescue; pass = step plus TSI flip in every animal"
+ },
+ "P3.2": {
+  "estimate": {
+   "convergence": 16.558333333333334,
+   "context_share": 0.18264932486258686,
+   "event_frequency_change": -7.204166666666667,
+   "event_size_ratio": 3.2944294797651823
+  },
+  "interval_95": {
+   "convergence": [
+    16.355000000000004,
+    16.758333333333333
+   ],
+   "context_share": [
+    0.1771968019071763,
+    0.18824308549495444
+   ]
+  },
+  "parts": {
+   "convergence_near_15": true,
+   "context_near_5pct": false,
+   "event_frequency_rises": false,
+   "event_size_unchanged": false,
+   "bystander_unchanged": true
+  },
+  "pass": false
+ },
+ "P3.3": {
+  "estimate": {
+   "chronic_never": true,
+   "transient_late": true,
+   "adult_no_effect": true,
+   "activation_no_rescue": true,
+   "silenced_none": true
+  },
+  "parts": {
+   "chronic_never": true,
+   "transient_late": true,
+   "adult_no_effect": true,
+   "activation_no_rescue": true,
+   "silenced_none": true
+  },
+  "pass": true
+ },
+ "P3.4": {
+  "estimate": {
+   "onset_T_exposed": [
+    15
+   ],
+   "onset_H_exposed_any": false
+  },
+  "parts": {
+   "T_unmoved": true,
+   "H_moved": false
+  },
+  "pass": false
+ },
+ "P3.5": {
+  "estimate": {
+   "H_tsi_P20": -0.9950218370212232,
+   "Q_convergence_P20": 2.0508333333333337
+  },
+  "parts": {
+   "H_caregiver_tuned": true,
+   "Q_no_onset": true
+  },
+  "pass": true
+ }
+}

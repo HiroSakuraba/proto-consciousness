@@ -323,6 +323,60 @@ def summarise(rows: list[dict]) -> dict:
     return out
 
 
+def _boot(values, samples: int = 2000, seed: int = 64249) -> list[float]:
+    rng = np.random.default_rng(seed)
+    v = np.asarray(values, float)
+    means = np.sort([rng.choice(v, len(v)).mean() for _ in range(samples)])
+    return [float(means[int(0.025 * samples)]), float(means[int(0.975 * samples)])]
+
+
+def score_predictions(rows: list[dict]) -> dict:
+    """Pre-registered predictions in the shared comparison format (design Appendix B)."""
+    def per(arm, day, key="rescue"):
+        return np.array([next(t for t in r["tests"] if t["day"] == day)[key] for r in rows if r["arm"] == arm])
+
+    adult = per("normal", 40).mean()
+    step = per("normal", 15) - per("normal", 14)
+    flip = (per("normal", 14, "tsi") < 0) & (per("normal", 15, "tsi") > 0)
+    p31 = bool(per("normal", 14).max() < 0.25 * adult and per("normal", 15).min() > 0.5 * adult and flip.all())
+    conv = per("normal", 15, "gal_convergence")
+    ctx = per("normal", 15, "gal_context_share")
+    ev = per("normal", 15, "events_gal") - per("normal", 14, "events_gal")
+    size = per("normal", 15, "event_size") / per("normal", 14, "event_size")
+    byst = per("normal", 15, "bystander_convergence") - per("normal", 14, "bystander_convergence")
+    p32_parts = {"convergence_near_15": bool(10 <= conv.mean() <= 20), "context_near_5pct": bool(ctx.mean() <= 0.08),
+                 "event_frequency_rises": bool(ev.mean() > 0), "event_size_unchanged": bool(0.8 <= size.mean() <= 1.25),
+                 "bystander_unchanged": bool(np.all(byst == 0))}
+    p33_parts = {
+        "chronic_never": bool(max(per("chronic_ablation", d).max() for d in TEST_DAYS) < 0.5 * adult),
+        "transient_late": bool(per("transient_ablation", 15).mean() < 0.25 * adult
+                               and per("transient_ablation", 19).mean() > 0.5 * adult
+                               and per("transient_ablation", 40).mean() > 0.8 * adult),
+        "adult_no_effect": bool(abs(per("adult_ablation", 40).mean() - adult) < 0.1 * adult),
+        "activation_no_rescue": bool(per("early_activation", 14).mean() < 0.5 * adult),
+        "silenced_none": bool(per("hub_silenced", 15).max() == 0.0),
+    }
+    onset_t = [onset_day(r["tests"], 0.5 * adult) for r in rows if r["arm"] == "early_exposure_T"]
+    onset_h = [onset_day(r["tests"], 0.5 * adult) for r in rows if r["arm"] == "early_exposure_H"]
+    p34_parts = {"T_unmoved": bool(all(o == 15 for o in onset_t)), "H_moved": bool(any(o is not None for o in onset_h))}
+    p35_parts = {"H_caregiver_tuned": bool(per("rule_H", 20, "tsi").mean() < 0),
+                 "Q_no_onset": bool(max(per("rule_Q", d).max() for d in TEST_DAYS) < 0.5 * adult)}
+    return {
+        "P3.1": {"estimate": float(step.mean()), "interval_95": _boot(step), "pass": p31,
+                 "note": "P15 minus P14 rescue; pass = step plus TSI flip in every animal"},
+        "P3.2": {"estimate": {"convergence": float(conv.mean()), "context_share": float(ctx.mean()),
+                              "event_frequency_change": float(ev.mean()), "event_size_ratio": float(size.mean())},
+                 "interval_95": {"convergence": _boot(conv), "context_share": _boot(ctx)},
+                 "parts": p32_parts, "pass": all(p32_parts.values())},
+        "P3.3": {"estimate": {k: v for k, v in p33_parts.items()}, "parts": p33_parts, "pass": all(p33_parts.values())},
+        "P3.4": {"estimate": {"onset_T_exposed": onset_t[:1], "onset_H_exposed_any": p34_parts["H_moved"]},
+                 "parts": p34_parts, "pass": all(p34_parts.values())},
+        "P3.5": {"estimate": {"H_tsi_P20": float(per("rule_H", 20, "tsi").mean()),
+                              "Q_convergence_P20": float(per("rule_Q", 20, "gal_convergence").mean())},
+                 "parts": p35_parts, "pass": all(p35_parts.values())},
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seeds", type=int, default=30)
@@ -331,7 +385,7 @@ def main() -> None:
     jobs = [(arm, 30_000 + s) for arm in ARMS for s in range(args.seeds)]
     with ProcessPoolExecutor(args.workers) as pool:
         rows = list(pool.map(_job, jobs, chunksize=1))
-    print(json.dumps({"summary": summarise(rows), "rows": rows}, default=float))
+    print(json.dumps({"predictions": score_predictions(rows), "summary": summarise(rows), "rows": rows}, default=float))
 
 
 def _job(args):
