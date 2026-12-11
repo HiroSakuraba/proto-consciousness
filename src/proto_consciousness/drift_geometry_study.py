@@ -646,9 +646,6 @@ def main() -> None:
     print(json.dumps(out, default=float))
 
 
-if __name__ == "__main__":
-    main()
-
 
 # --------------------------------------------------------------------------------------
 # pre-registered predictions (design section 3.6), shared comparison format
@@ -733,3 +730,7 @@ def score_predictions(out: dict) -> dict:
                                                                           for a in ("coordinated", "frozen", "scrambled", "stable")}},
                  "parts": p27, "pass": bool(p27["coordinated_reaches_within_10pct"] and p27["coordinated_needs_less"])},
     }
+
+
+if __name__ == "__main__":
+    main()
