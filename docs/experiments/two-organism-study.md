@@ -2,7 +2,7 @@
 
 Modules: `src/proto_consciousness/cell_model.py`, `src/proto_consciousness/two_organism_study.py`, `src/proto_consciousness/latent_probe.py`
 Tests: `tests/test_two_organism.py`
-Results: `docs/experiments/two-organism-results.json.gz`
+Results: `docs/experiments/two-organism-results.json.gz` (rerun after the Codex fix that keeps gap-junction K⁺ out of the extracellular pool)
 Seeds: calibration 0–3; evaluation 30000–30005 (6 organisms, 8 trials per arm each)
 
 ## The idea in one sentence
@@ -110,29 +110,29 @@ Those three are the next calibration targets. In cell-type space the four types 
 
 ### 2. Hebbian assemblies
 
-Within-item / between-item E→E weight rose from **4.60 to 6.91** (it rose in all 6 organisms: 4.57→8.17, 4.52→6.22, 4.78→7.95, 4.50→6.13, 4.50→7.55, 4.73→5.41). Mean E rate after training: 4.9 Hz.
+Within-item / between-item E→E weight rose from **4.60 to 6.77** (it rose in all 6 organisms: 4.57→7.26, 4.52→6.30, 4.78→7.64, 4.50→6.36, 4.50→7.39, 4.73→5.65). Mean E rate after training: 4.9 Hz.
 
 ### 3. Working memory with beta control (6 organisms, 48 trials per arm)
 
 | Arm | Correct (chance 0.25) | Memory index | Distractor-evoked (Hz) | Max [K⁺]o (mM) | Astrocyte V (mV) |
 |---|---:|---:|---:|---:|---:|
-| no beta | 0.25 [0.15, 0.38] | 0.002 [−0.004, 0.007] | 20.1 [19.8, 20.4] | 5.84 | −88.3 |
-| global beta | 0.31 [0.21, 0.46] | 0.001 [−0.003, 0.005] | 15.9 [15.3, 16.6] | 5.85 | −87.3 |
-| spatial beta | 0.02 [0.00, 0.06] | −0.034 [−0.041, −0.028] | 16.0 [15.7, 16.4] | 5.86 | −87.3 |
-| spatial + astrocyte Kir4.1 KO | 0.02 [0.00, 0.06] | −0.035 | 16.0 | 5.85 | −82.1 |
-| spatial + astrocyte Cx43 KO | 0.02 [0.00, 0.06] | −0.034 | 16.0 | 5.86 | −87.3 |
+| no beta | 0.25 [0.12, 0.38] | 0.000 [−0.006, 0.006] | 20.2 [19.8, 20.5] | 5.83 | −88.3 |
+| global beta | 0.29 [0.19, 0.44] | 0.002 [−0.002, 0.006] | 15.9 [15.3, 16.6] | 5.85 | −87.3 |
+| spatial beta | 0.00 [0.00, 0.00] | −0.036 [−0.042, −0.030] | 15.9 [15.6, 16.3] | 5.86 | −87.3 |
+| spatial + astrocyte Kir4.1 KO | 0.00 [0.00, 0.00] | −0.036 | 15.9 | 5.85 | −82.1 |
+| spatial + astrocyte Cx43 KO | 0.00 [0.00, 0.00] | −0.036 | 15.9 | 5.86 | −87.3 |
 
-- **Beta controls encoding.** Both beta arms cut distractor-evoked firing by about a fifth (20.1 → 16.0 Hz).
+- **Beta controls encoding.** Both beta arms cut distractor-evoked firing by about a fifth (20.2 → 15.9 Hz).
 - **No working memory in any arm.** Without beta and with global beta, the probe readout is at chance.
 - **Spatial beta makes it worse than chance.** The cued column is the only one released from beta. It keeps firing through the delay, adapts and depletes, and is the *quietest* column at the probe.
-- **Glial knockouts do almost nothing here.** Knocking out Kir4.1 depolarizes the astrocytes by 5 mV but doesn't change [K⁺]o (−0.006 mM) or memory. Cx43 does nothing measurable. Over a 1.5-second trial the neuronal pumps dominate K⁺ clearance in this tissue, and with one astrocyte per patch [K⁺]o is nearly uniform, so Cx43 siphoning has nothing to move.
+- **Glial knockouts do almost nothing here.** Knocking out Kir4.1 depolarizes the astrocytes by 5 mV but doesn't change [K⁺]o (−0.005 mM) or memory. Cx43 knockout raises peak [K⁺]o by only 0.003 mM. Over a 1.5-second trial the neuronal pumps dominate K⁺ clearance in this tissue, and with one astrocyte per patch [K⁺]o is nearly uniform, so Cx43 siphoning has nothing to move.
 - **No gamma rhythm emerged.** The 30–80 Hz share of delay power is 0.25 in every arm, which is what irregular spiking gives with no rhythm at all ((80 − 30) / (200 − 4) ≈ 0.26).
 
 ### 4. Where is the latent space? (same probe at every level)
 
 | Level | Features | Participation ratio | dim90 | TWO-NN | Late-delay item decoding (chance 0.25) | RSA across organisms |
 |---|---:|---:|---:|---:|---:|---:|
-| Neural population | 128 | 57.8 (45%) | 60 | 22.8 | 0.24 | 0.90 |
+| Neural population | 128 | 57.5 (45%) | 60 | 20.5 | 0.24 | 0.89 |
 | Glial / extracellular state | 48 | 5.6 (12%) | 7 | 3.5 | **0.45** | 0.83 |
 | Cell-type space | 36 | 2.5 (7%) | 5 | 7.1 | type 0.996 | 0.94 |
 

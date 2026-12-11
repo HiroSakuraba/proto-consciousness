@@ -43,6 +43,8 @@ Local conserved fuel diffusion over the actual BETSE Voronoi neighbor graph unde
 | `plastic` (deficit-gradient `0.15 -> 1.0`) | 72 | `0.5691` | `-62.96 mV` | `-66.76 mV` | `0.520` / `1.000` | `7.11e-15` |
 | `bio_gated` (`plastic` × Harris 1983, `gj_vthresh = 15 mV`) | 66 | `0.5659` | `-62.48 mV` | `-67.56 mV` | `0.447` / `1.000` | `7.11e-15` |
 
+> **Correction (Codex review, PR #34).** The `bio_gated` row above was produced before a bug fix and should not be used. In `run_plastic_gj_betse_arm` the voltage-gate tracker was never installed, so the fuel transport saw a gate of 1 everywhere and `boundary_vgate` always reported 1.000; BETSE's own (quirky) gate still ran on the electrical side. The tracker is now installed in that arm too (`_install_clean_gj_gate`). This row, and any conclusion that voltage gating "does not seal off rescue" in live BETSE, need a rerun with BETSE 1.5 installed (`run_plastic_gj_betse_study()` in `betse_bridge.py`); the other rows are unaffected. Note also that the arms use different Voronoi meshes (66–72 cells), so between-arm differences carry that confound.
+
 ### 4. Wireless Ion-Channel Paracrine Relay (100% Gap-Junction Block)
 
 All gap junctions are completely blocked (`junction = 0.0` in `bioelectric.py`; `sim.gj_block = 0.0` in BETSE 1.5). Depolarized lesion cells (`v > -45 mV`) secrete an extracellular messenger `m` that diffuses outside the cells and opens ligand-gated ion channels (`g_lig` in `bioelectric.py`; `sim.Dm_scheduled[iNa]` or `sim.Dm_scheduled[iK]` in BETSE 1.5):

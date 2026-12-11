@@ -203,6 +203,32 @@ def _prepare_betse_run_dir(work_dir: Path, cfg: BetseBridgeConfig) -> Path:
     return cfg_path
 
 
+def _install_clean_gj_gate(self_sim, phase, p, sim_ref: dict) -> None:
+    """Track the unblocked Harris (1983) voltage gate g_v in ``sim_ref["gj_vgate"]`` and set
+    sim.gjopen = sim.gj_block * g_v. This avoids the BETSE 1.5 Gap_Junction.run() quirk that
+    multiplies gjopen by gj_block in place on every dt substep (which crushes gjopen toward
+    ~0.01 whenever gj_block < 1). No-op unless voltage-sensitive junctions are enabled."""
+    if not (p.v_sensitive_gj and hasattr(self_sim, "gj_funk")):
+        return
+    gj_f = self_sim.gj_funk
+    sim_ref["gj_vgate"] = np.ones(len(phase.cells.mem_i), dtype=float)
+
+    def _clean_gj_run(s, c, par):
+        v1 = 1.0e3 * np.abs(s.vgj)
+        gj_f.alpha = gj_f.lamb * np.exp(-gj_f.A1 * (v1 - par.gj_vthresh))
+        beta = gj_f.lamb * np.exp(gj_f.A2 * (v1 - par.gj_vthresh))
+        gj_f.beta = beta / (1.0 + 50.0 * beta)
+        dt_ms = par.dt * 1e3
+        gv = sim_ref["gj_vgate"]
+        gv = (gv + dt_ms * (gj_f.alpha + gj_f.beta * par.gj_min)) / (
+            1.0 + gj_f.alpha * dt_ms + gj_f.beta * dt_ms
+        )
+        sim_ref["gj_vgate"] = gv
+        s.gjopen = s.gj_block * gv
+
+    gj_f.run = _clean_gj_run
+
+
 def run_live_betse_cosim(
     arm: str = "focal_brownout",
     cfg: BetseBridgeConfig = BetseBridgeConfig(),
@@ -312,27 +338,7 @@ def run_live_betse_cosim(
             orig_init_dyn(self_sim, phase)
             sim_ref["sim"] = self_sim
             sim_ref["cells"] = phase.cells
-            # Avoid upstream BETSE Gap_Junction.run() iteratively multiplying gjopen by gj_block
-            # on every dt=5ms substep: track unblocked Harris (1983) voltage gate g_v cleanly,
-            # then apply sim.gjopen = sim.gj_block * g_v.
-            if p.v_sensitive_gj and hasattr(self_sim, "gj_funk"):
-                gj_f = self_sim.gj_funk
-                sim_ref["gj_vgate"] = np.ones(len(phase.cells.mem_i), dtype=float)
-
-                def _clean_gj_run(s, c, par):
-                    v1 = 1.0e3 * np.abs(s.vgj)
-                    gj_f.alpha = gj_f.lamb * np.exp(-gj_f.A1 * (v1 - par.gj_vthresh))
-                    beta = gj_f.lamb * np.exp(gj_f.A2 * (v1 - par.gj_vthresh))
-                    gj_f.beta = beta / (1.0 + 50.0 * beta)
-                    dt_ms = par.dt * 1e3
-                    gv = sim_ref["gj_vgate"]
-                    gv = (gv + dt_ms * (gj_f.alpha + gj_f.beta * par.gj_min)) / (
-                        1.0 + gj_f.alpha * dt_ms + gj_f.beta * dt_ms
-                    )
-                    sim_ref["gj_vgate"] = gv
-                    s.gjopen = s.gj_block * gv
-
-                gj_f.run = _clean_gj_run
+            _install_clean_gj_gate(self_sim, phase, p, sim_ref)
 
         Simulator.init_dynamics = _wrapped_init_dyn
         orig_pickle = Simulator._pickle_phase
@@ -555,6 +561,8 @@ def run_plastic_gj_betse_arm(
             orig_init_dyn(self_sim, phase)
             sim_ref["sim"] = self_sim
             sim_ref["cells"] = phase.cells
+            # bio_gated: track the voltage gate so fuel transport and boundary_vgate see it
+            _install_clean_gj_gate(self_sim, phase, p, sim_ref)
 
         Simulator.init_dynamics = _wrapped_init_dyn
         orig_pickle = Simulator._pickle_phase

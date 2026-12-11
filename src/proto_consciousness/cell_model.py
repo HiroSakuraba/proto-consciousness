@@ -322,9 +322,9 @@ class Population:
         cycles = -i_eaat / 2.0                               # EAAT cycles in charge units
         i_k = i_k + cycles                                   # 1 K+ out per cycle
         i_na = i_na - 3.0 * cycles                           # 3 Na+ in per cycle
-        # gap-junction current is carried by K+ (the main cytosolic cation)
-        i_k = i_k + i_gj
-        dk_i = -i_k * to_pa * dt * FLUX / self.vol
+        # gap-junction current is carried by K+ (the main cytosolic cation) from one cytosol
+        # straight into another: it changes [K+]i on both sides but never touches [K+]o
+        dk_i = -(i_k + i_gj) * to_pa * dt * FLUX / self.vol
         dna_i = -i_na * to_pa * dt * FLUX / self.vol
         self.k_i = np.clip(self.k_i + dk_i, 60.0, 160.0)
         self.na_i = np.clip(self.na_i + dna_i, 3.0, 80.0)
