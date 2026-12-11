@@ -24,12 +24,19 @@ Closes the three theoretical gaps between the oscillatory/workspace modules
     merge healthy and lesioned tiles around focal damage. Calibrated on unlesioned
     48-cell sheets and evaluated zero-shot with locked settings on unseen focal
     vascular knockouts and diagonal seam lesions.
+
+  Suite 3b (Levin — Bioelectric control of those junctions):
+    Runs bioelectric.py's voltage layer on the same 48 cells, with two-way energy
+    coupling (each cell pays for its Na/K pump; an underpaid pump depolarizes it).
+    Voltage gating either multiplies the fuel-rule conductances or replaces the rule
+    with connexin expression that follows gating. Evaluated on the standard lesion and
+    on a total knockout of the same tiles.
 """
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 from math import pi
 from statistics import mean
@@ -49,6 +56,7 @@ from .cellular_mechanisms_study import (
     make_large_environment,
     simulate_ei_myelin,
 )
+from .bioelectric import BIO, BioelectricTissue, grid_edges, stable_states
 from .emergent_waves import ANESTHESIA_OMEGA, BASE_OMEGA, COUPLING_K, PHASE_LAG
 from .inner_screen import InnerScreenWorkspace, PatchProposal
 from .option5_two_tier_study import (
@@ -90,6 +98,15 @@ GAP_FLOW_LOSS = 0.04  # 4% transfer loss across astrocytic gap junctions.
 GAP_UPKEEP_COST = 0.004  # Upkeep per active tile-tile gap junction per tick.
 GAP_LEARN_RATE = 0.22
 GAP_DECAY_RATE = 0.03
+
+# Suite 3 bioelectric arms: the voltage layer of bioelectric.py on the same 48 cells.
+# One trilogy tick is treated as one hour (the bioelectric layer's slow tick).
+PUMP_FRACTION = 0.30  # share of a resting cell's essential ATP that runs the Na/K pump
+CONNEXIN_TAU = 24.0  # ticks: connexin expression follows how open a junction is kept
+TRILOGY_BIO = replace(BIO, s_drive=0.0, relax_steps=60)  # no polarity signal on this sheet
+BIO_REST_MV = stable_states(TRILOGY_BIO.x_hi, TRILOGY_BIO)[0]  # resting voltage of a healthy cell
+BIO_LEAK_REF = TRILOGY_BIO.g_leak * (TRILOGY_BIO.e_leak - BIO_REST_MV)  # its inward leak current
+LESION_TILES = (2, 9)
 
 
 def build_tile_adjacency(width: int = 12, height: int = 4) -> list[tuple[int, int]]:
@@ -922,15 +939,15 @@ def run_ramstead_attribution_suite(seeds: int = 16, tuning_seeds: int = 4) -> di
 # ---------------------------------------------------------------------------
 
 def make_lesioned_environment(
-    seed: int, profile: str, width: int = 12, height: int = 4
+    seed: int, profile: str, width: int = 12, height: int = 4, knockout: float = 0.80
 ) -> Environment:
-    """Unseen focal lesion: full central seam cut + 80% vascular supply knockout in 2 central tiles."""
+    """Unseen focal lesion: full central seam cut + vascular supply knockout (default 80%) in 2 central tiles."""
     env = make_partitioned_large_environment(seed, profile, width=width, height=height)
     tile_of, _ = build_tile_map(width, height)
     inlet = env.inlet.copy()
     for t_id in (2, 9):
         members = np.where(tile_of == t_id)[0]
-        inlet[EVALUATE:, members] *= 0.20
+        inlet[EVALUATE:, members] *= 1.0 - knockout
     return Environment(
         inlet, env.starts, env.shortage, env.warning, env.contacts, env.noise, env.releases
     )
@@ -944,10 +961,23 @@ def run_levin_plastic_trial(
     width: int = 12,
     height: int = 4,
     use_adrenal: bool = True,
-    gap_mode: str = "plastic",  # "none", "uniform", "plastic", "yoked"
+    gap_mode: str = "plastic",  # "none", "uniform", "plastic", "yoked", "bio_gated", "bio_replaced"
     seed: int = 0,
 ) -> dict:
-    """Conserved-fuel trial with activity-dependent astrocytic gap-junction compartments."""
+    """Conserved-fuel trial with activity-dependent astrocytic gap-junction compartments.
+
+    The two bioelectric modes run bioelectric.py's voltage layer on the 48 cells, with
+    energy flowing both ways: each cell pays for its Na/K pump out of its own fuel (more
+    when its inward leak current is larger), and a pump that cannot be paid for runs
+    down the cell's ion gradients and depolarizes it.
+
+    * ``bio_gated``: the plastic fuel-asymmetry rule sets G_uv as before, then voltage
+      gating closes it by exp(-(dV/v_gj)^2) averaged over the cell junctions that cross
+      the tile boundary.
+    * ``bio_replaced``: no fuel rule. Each cell junction's connexin level consolidates
+      toward how open voltage gating keeps it (time constant CONNEXIN_TAU), and G_uv is
+      GAP_MAX_COND times the mean open fraction across the boundary.
+    """
     size = world.inlet.shape[1]
     tile_of, n_tiles = build_tile_map(width, height)
     tile_edges = build_tile_adjacency(width, height)
@@ -1008,6 +1038,25 @@ def run_levin_plastic_trial(
     deliver_t1 = np.zeros(size)
     deliver_t2 = np.zeros(size)
 
+    bio = gap_mode in ("bio_gated", "bio_replaced")
+    if bio:
+        tissue = BioelectricTissue(size, grid_edges(width, height), TRILOGY_BIO,
+                                   v=np.full(size, BIO_REST_MV), x=np.full(size, TRILOGY_BIO.x_hi))
+        if gap_mode == "bio_replaced":
+            tissue.junction = np.full(len(tissue.edges), 0.5)  # connexin level, consolidates
+        edge_index = {pair: k for k, pair in enumerate(tile_edges)}
+        crossing: list[list[int]] = [[] for _ in range(n_edges)]
+        for ce, (a, b) in enumerate(tissue.edges):
+            ta, tb = int(tile_of[a]), int(tile_of[b])
+            if ta != tb:
+                crossing[edge_index[(min(ta, tb), max(ta, tb))]].append(ce)
+        crossing_idx = [np.array(c, dtype=int) for c in crossing]
+        lesion_cells = np.isin(tile_of, LESION_TILES)
+        spent_pump = 0.0
+        bio_gate_sum = bio_depol_lesion = bio_depol_other = 0.0
+        bio_pump_low = 0.0
+        bio_eval_ticks = 0
+
     essential = optional = cell_carry = glial_carry = forwarding = glial_loss = circ_loss = 0.0
     gap_loss = spent_gap_upk = spent_rel = spent_upk = spent_vaso = spent_adrenal = cell_over = 0.0
     eval_ess = eval_opt = eval_gap_flow = 0.0
@@ -1053,8 +1102,25 @@ def run_levin_plastic_trial(
         p_vaso = np.minimum(np.where(requested, VASO_CUE_COST, 0.0), np.maximum(cell_stock, 0.0))
         cell_stock -= p_vaso
 
+        if bio:
+            dv = tissue.v[tissue.edges[:, 0]] - tissue.v[tissue.edges[:, 1]]
+            gate_cell = np.exp(-(dv / TRILOGY_BIO.v_gj) ** 2)
+            if gap_mode == "bio_replaced":
+                keep = 1.0 - np.exp(-1.0 / CONNEXIN_TAU)
+                tissue.junction = tissue.junction + (gate_cell - tissue.junction) * keep
+                open_cell = tissue.junction * gate_cell
+                gap_g = GAP_MAX_COND * np.array([open_cell[c].mean() for c in crossing_idx])
+            tile_gate = np.array([gate_cell[c].mean() for c in crossing_idx])
+            if tick >= EVALUATE:
+                bio_gate_sum += float(tile_gate.mean())
+
         if gap_mode != "none":
-            eff_g = gap_g[yoked_perm] if gap_mode == "yoked" else gap_g
+            if gap_mode == "yoked":
+                eff_g = gap_g[yoked_perm]
+            elif gap_mode == "bio_gated":
+                eff_g = gap_g * tile_gate
+            else:
+                eff_g = gap_g
             upk_per_tile = np.zeros(n_tiles)
             for idx, (u, v) in enumerate(tile_edges):
                 if eff_g[idx] > 0.0:
@@ -1102,7 +1168,7 @@ def run_levin_plastic_trial(
                         eval_gap_flow += gross - loss_e
             glial_stock += delta_g
 
-            if gap_mode in ("plastic", "yoked"):
+            if gap_mode in ("plastic", "yoked", "bio_gated"):
                 for idx, (u, v) in enumerate(tile_edges):
                     asym = abs(glial_stock[u] - glial_stock[v]) / tile_cap
                     if asym > 0.22:
@@ -1156,8 +1222,35 @@ def run_levin_plastic_trial(
         contacts = world.contacts[int(tick >= EVALUATE)]
         flow = contacts * 0.06 * np.maximum(cell_stock[:, None] - cell_stock[None, :], 0.0)
         cell_stock += (1.0 - FLOW_LOSS) * flow.sum(axis=0) - flow.sum(axis=1)
-        served = np.minimum(ESSENTIAL, cell_stock)
-        cell_stock -= served
+        if bio:
+            # The pump's cost scales with the inward leak it must balance.
+            inward = (TRILOGY_BIO.g_leak * tissue.g_leak_scale
+                      * np.maximum(tissue.c * TRILOGY_BIO.e_leak - tissue.v, 0.0))
+            need = PUMP_FRACTION * ESSENTIAL * inward / BIO_LEAK_REF
+            rest_need = (1.0 - PUMP_FRACTION) * ESSENTIAL
+            # A short cell rations ATP across all its essential work, the pump included.
+            share = np.minimum(1.0, np.maximum(cell_stock, 0.0) / np.maximum(need + rest_need, 1e-12))
+            paid = need * share
+            cell_stock -= paid
+            power = np.where(need > 0.0, paid / np.maximum(need, 1e-12), 1.0)
+            tissue.relax(power, electrical_s=3600.0)
+            tissue.consolidate(1.0)
+            # Up to the resting pump share counts as essential work; pumping beyond it
+            # (a larger Na load) is an extra cost, not extra service.
+            credited = np.minimum(paid, PUMP_FRACTION * ESSENTIAL)
+            spent_pump += float((paid - credited).sum())
+            rest = np.minimum(rest_need * share, np.maximum(cell_stock, 0.0))
+            cell_stock -= rest
+            served = credited + rest
+            if tick >= EVALUATE:
+                depol = tissue.depolarized
+                bio_depol_lesion += float(depol[lesion_cells].mean())
+                bio_depol_other += float(depol[~lesion_cells].mean())
+                bio_pump_low += float((power < 0.99).mean())
+                bio_eval_ticks += 1
+        else:
+            served = np.minimum(ESSENTIAL, cell_stock)
+            cell_stock -= served
         work = np.minimum(OPTIONAL, np.maximum(cell_stock - reserve_target, 0.0))
         cell_stock -= work
 
@@ -1196,6 +1289,7 @@ def run_levin_plastic_trial(
             + circ_loss
             + gap_loss
             + spent_gap_upk
+            + (spent_pump if bio else 0.0)
             + spent_rel
             + spent_upk
             + spent_vaso
@@ -1203,13 +1297,23 @@ def run_levin_plastic_trial(
             + cell_over
         )
     )
-    return {
+    out = {
         "score": eval_ess + OPTIONAL_VALUE * (eval_opt + final_total - stock_at_eval),
         "essential": eval_ess,
         "gap_flow": eval_gap_flow,
         "mean_gap_g": float(gap_g.mean()),
         "ledger_error": float(error),
     }
+    if bio:
+        ticks = max(bio_eval_ticks, 1)
+        out.update({
+            "mean_tile_gate": bio_gate_sum / ticks,
+            "lesion_depolarized": bio_depol_lesion / ticks,
+            "other_depolarized": bio_depol_other / ticks,
+            "pump_short_fraction": bio_pump_low / ticks,
+            "extra_pump_cost": spent_pump,
+        })
+    return out
 
 
 def run_levin_plastic_suite(seeds: int = 16, tuning_seeds: int = 4) -> dict:
@@ -1277,6 +1381,66 @@ def run_levin_plastic_suite(seeds: int = 16, tuning_seeds: int = 4) -> dict:
     return res
 
 
+def run_levin_bioelectric_suite(seeds: int = 16, tuning_seeds: int = 4) -> dict:
+    """Suite 3b: the bioelectric voltage layer controlling the plastic gap-junction compartments.
+
+    Same calibration (unlesioned sheets, seeds 0..tuning_seeds-1) and held-out seeds as
+    Suite 3. Each arm's setting is tuned on its own. Evaluated zero-shot on the standard
+    lesion (80% vascular knockout in tiles 2 and 9) and on a total knockout of the same
+    tiles, where starving cells can no longer pay for their pumps.
+    """
+    arms = (
+        "static_two_tier",
+        "uniform_gap_two_tier",
+        "levin_plastic_full",
+        "levin_bio_gated",
+        "levin_bio_replaced",
+    )
+    modes = {"static_two_tier": "none", "uniform_gap_two_tier": "uniform", "levin_plastic_full": "plastic",
+             "levin_bio_gated": "bio_gated", "levin_bio_replaced": "bio_replaced"}
+
+    def eval_arm(w: Environment, arm: str, st: Setting, tr: CircuitTrace, seed: int) -> dict:
+        return run_levin_plastic_trial(w, st, tr, use_adrenal=True, gap_mode=modes[arm], seed=seed)
+
+    tun = [
+        (s, w, simulate_ei_myelin(w, mode="adaptive_1hop", seed=s))
+        for s in range(tuning_seeds)
+        for p in PROFILES
+        for w in [make_large_environment(s, p)]
+    ]
+    grid = [Setting(r, t) for r in (0.14, 0.32, 0.55, CAP) for t in (0.05, 0.10, 0.18, 0.28)]
+    settings: dict[str, Setting] = {}
+    for arm in ("static_two_tier", "levin_plastic_full", "levin_bio_gated", "levin_bio_replaced"):
+        settings[arm] = max(
+            grid, key=lambda st: mean(eval_arm(w, arm, st, tr, s)["score"] for s, w, tr in tun)
+        )
+    settings["uniform_gap_two_tier"] = settings["levin_plastic_full"]
+
+    comparisons = [
+        ("bio_gated_vs_plastic", "levin_bio_gated", "levin_plastic_full", None),
+        ("bio_replaced_vs_uniform", "levin_bio_replaced", "uniform_gap_two_tier", None),
+        ("bio_replaced_vs_plastic", "levin_bio_replaced", "levin_plastic_full", None),
+        ("bio_gated_vs_static", "levin_bio_gated", "static_two_tier", None),
+        ("bio_replaced_vs_static", "levin_bio_replaced", "static_two_tier", None),
+    ]
+    out: dict = {"settings": {k: asdict(v) for k, v in settings.items()}, "lesions": {}}
+    for name, knockout in (("standard_80", 0.80), ("total_100", 1.00)):
+        rows = []
+        for seed in range(30_000, 30_000 + seeds):
+            for p in PROFILES:
+                w = make_lesioned_environment(seed, p, knockout=knockout)
+                tr = simulate_ei_myelin(w, mode="adaptive_1hop", seed=seed)
+                rows.append({"seed": seed, "profile": p,
+                             "arms": {arm: eval_arm(w, arm, settings[arm], tr, seed) for arm in arms}})
+        res = _summarize(rows, arms, comparisons)
+        extra = ("mean_tile_gate", "lesion_depolarized", "other_depolarized", "pump_short_fraction",
+                 "extra_pump_cost")
+        res["bioelectric"] = {arm: {m: mean(r["arms"][arm][m] for r in rows) for m in extra}
+                              for arm in ("levin_bio_gated", "levin_bio_replaced")}
+        out["lesions"][name] = res
+    return out
+
+
 def _print_suite_text(title: str, res: dict) -> None:
     print(f"\n================ {title} ================")
     print(f"Max ledger error: {res['max_ledger_error']:.3e}")
@@ -1298,7 +1462,7 @@ def _print_suite_text(title: str, res: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=("all", "miller", "ramstead", "levin"), default="all")
+    parser.add_argument("--suite", choices=("all", "miller", "ramstead", "levin", "levin_bio"), default="all")
     parser.add_argument("--seeds", type=int, default=16)
     parser.add_argument("--tuning-seeds", type=int, default=4)
     parser.add_argument("--format", choices=("json", "text"), default="json")
@@ -1311,6 +1475,8 @@ def main() -> None:
         out["ramstead_attribution"] = run_ramstead_attribution_suite(args.seeds, args.tuning_seeds)
     if args.suite in ("all", "levin"):
         out["levin_plastic"] = run_levin_plastic_suite(args.seeds, args.tuning_seeds)
+    if args.suite in ("all", "levin_bio"):
+        out["levin_bioelectric"] = run_levin_bioelectric_suite(args.seeds, args.tuning_seeds)
 
     if args.format == "text":
         if "miller_waves" in out:
@@ -1327,6 +1493,9 @@ def main() -> None:
                 "SUITE 3 (Michael Levin): Plastic Gap-Junction Compartments (Zero-Shot Focal Lesion)",
                 out["levin_plastic"],
             )
+        if "levin_bioelectric" in out:
+            for name, res in out["levin_bioelectric"]["lesions"].items():
+                _print_suite_text(f"SUITE 3b (Levin, bioelectric junctions): lesion {name}", res)
     else:
         print(json.dumps(out, indent=2, allow_nan=False))
 
