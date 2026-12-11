@@ -848,6 +848,23 @@ memory, and how far one cell's voltage reaches. The
 [report](docs/experiments/bioelectric-pattern-memory.md) gives the results,
 what was tuned, and a cross-check against BETSE (`scripts/betse/`).
 
+#### Paired-world repair on a continuous body
+
+Run `python -m proto_consciousness.paired_repair_study` to test whether a
+paid inlet reading changes the economically better repair. The
+[paired-repair report](docs/experiments/paired-repair.md) describes the two
+actuator timings, repeated lesions, masked and stale evidence controls,
+and the archived results. This assay uses 12 to 14 simulated units.
+
+#### Retaining a completed repair
+
+Run `python -m proto_consciousness.repair_retention_study` to test when an
+installed bridge is worth keeping after the primary conduit is restored.
+The [retention report](docs/experiments/repair-retention.md) compares
+immediate retirement, a grace period, and retention under later returning
+and displaced lesions. It includes a control that retains the physical
+bridge while the planner evaluates its choices using cold-repair costs.
+
 ## Layout
 
 | Module | Role |
