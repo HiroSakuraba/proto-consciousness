@@ -20,6 +20,7 @@ Run ``python -m proto_consciousness.drift_geometry_study``.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import warnings
 from concurrent.futures import ProcessPoolExecutor
@@ -264,11 +265,7 @@ def _normalised(diff_k: float, diff_within: float, diff_shuffle: float) -> float
     return float((diff_k - diff_within) / span)
 
 
-try:  # persistent homology is optional (pip install .[geometry])
-    import ripser as _ripser  # noqa: F401
-    HAVE_RIPSER = True
-except ImportError:  # pragma: no cover
-    HAVE_RIPSER = False
+HAVE_RIPSER = importlib.util.find_spec("ripser") is not None  # optional: pip install .[geometry]
 
 
 def geometry(sessions: list, seed: int, homology: bool = True) -> dict:
