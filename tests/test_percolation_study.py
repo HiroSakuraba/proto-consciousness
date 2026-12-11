@@ -51,3 +51,9 @@ def test_threshold_fit_recovers_a_known_midpoint():
     ok = rng.random(len(phis)) < 1 / (1 + np.exp(-(phis - 0.7) / 0.03))
     fit = ps.fit_threshold(phis, ok, boot=50)
     assert abs(fit["midpoint"] - 0.7) < 0.03
+
+
+def test_spearman_gives_tied_values_their_average_rank():
+    assert np.allclose(ps.rank_average(np.array([3.0, 1.0, 3.0, 2.0, 1.0])), [3.5, 0.5, 3.5, 2.0, 0.5])
+    cols = np.repeat(np.arange(8), 4).astype(float)  # columns repeat, as on a sheet
+    assert abs(ps._spearman(cols, cols * 2.0 + 1.0) - 1.0) < 1e-12  # a perfect gradient scores exactly 1

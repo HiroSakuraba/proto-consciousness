@@ -53,12 +53,12 @@ The "working" cut-offs were fixed when the code was written, before the sweep ra
 
 | Arm | Spanning | Gradient fidelity | Direction reading | One-head regeneration |
 |---|---|---|---|---|
-| 512, random insulators | 0.625 [0.615, 0.640] | 0.635 [0.620, 0.650] | 0.720 [0.705, 0.730] | 0.680 [0.665, 0.695] |
-| 512, random holes | 0.625 [0.615, 0.640] | 0.635 [0.620, 0.650] | 0.720 [0.705, 0.730] | 0.680 [0.665, 0.695] |
+| 512, random insulators | 0.625 [0.615, 0.640] | 0.630 [0.610, 0.645] | 0.720 [0.705, 0.730] | 0.680 [0.665, 0.695] |
+| 512, random holes | 0.625 [0.615, 0.640] | 0.630 [0.610, 0.645] | 0.720 [0.705, 0.730] | 0.680 [0.665, 0.695] |
 | 512, random shunts | 0.625 [0.615, 0.640] | 0.855 [0.825, 0.890] | 0.765 [0.725, 0.810] | 0.905 [0.885, 0.930] |
-| 512, clustered insulators | 0.615 [0.590, 0.645] | 0.475 [0.420, 0.515] | 0.590 [0.550, 0.620] | 0.535 [0.480, 0.580] |
+| 512, clustered insulators | 0.615 [0.590, 0.645] | 0.455 [0.385, 0.505] | 0.590 [0.550, 0.620] | 0.535 [0.480, 0.580] |
 | 512, clustered shunts | 0.615 [0.590, 0.645] | 0.955 [0.890, 1.000] | 0.815 [0.750, 0.875] | 0.635 [0.570, 0.700] |
-| 2048, random insulators | 0.625 [0.610, 0.640] | 0.620 [0.610, 0.630] | 0.720 [0.700, 0.740] | 0.695 [0.675, 0.705] |
+| 2048, random insulators | 0.625 [0.610, 0.640] | 0.615 [0.605, 0.630] | 0.720 [0.700, 0.740] | 0.695 [0.675, 0.705] |
 | 2048, random shunts | 0.625 [0.610, 0.640] | 0.845 [0.810, 0.895] | 0.725 [0.685, 0.765] | 0.910 [0.900, 0.950] |
 
 **Curves** (`sheet512`, random placement; 20 animals per φ, or 10 on `sheet2048`):
@@ -70,22 +70,22 @@ The "working" cut-offs were fixed when the code was written, before the sweep ra
 | 0.80 | 1.00 | 1.00 | 0.98 | 0.87 | 3.6 | 1.00 | 0.00 | 0.15 | 1.00 | 1.00 |
 | 0.75 | 1.00 | 0.99 | 0.94 | 0.83 | 4.0 | 0.95 | 0.05 | 0.10 | 1.00 | 1.00 |
 | 0.70 | 1.00 | 0.97 | 0.88 | 0.78 | 3.7 | 0.60 | 0.40 | 0.05 | 0.90 | 0.60 |
-| 0.66 | 0.80 | 0.85 | 0.82 | 0.73 | 3.4 | 0.45 | 0.55 | 0.05 | 0.90 | 0.10 |
-| 0.62 | 0.50 | 0.73 | 0.75 | 0.74 | 3.2 | 0.00 | 1.00 | 0.00 | 0.60 | 0.00 |
-| 0.59 | 0.10 | 0.54 | 0.60 | 0.68 | 3.2 | 0.10 | 0.90 | 0.00 | 0.10 | 0.00 |
-| 0.56 | 0.05 | 0.48 | 0.56 | 0.68 | 3.4 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 |
-| 0.52 | 0.00 | 0.39 | 0.44 | 0.64 | 2.6 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 |
-| 0.48 | 0.00 | 0.33 | 0.34 | 0.64 | 2.9 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 |
-| 0.40 | 0.00 | 0.32 | 0.24 | 0.61 | 2.4 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 |
+| 0.66 | 0.80 | 0.85 | 0.84 | 0.73 | 3.4 | 0.45 | 0.55 | 0.05 | 0.90 | 0.10 |
+| 0.62 | 0.50 | 0.73 | 0.79 | 0.74 | 3.2 | 0.00 | 1.00 | 0.00 | 0.60 | 0.00 |
+| 0.59 | 0.10 | 0.54 | 0.70 | 0.68 | 3.2 | 0.10 | 0.90 | 0.00 | 0.10 | 0.00 |
+| 0.56 | 0.05 | 0.48 | 0.68 | 0.68 | 3.4 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 |
+| 0.52 | 0.00 | 0.39 | 0.60 | 0.64 | 2.6 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 |
+| 0.48 | 0.00 | 0.33 | 0.52 | 0.64 | 2.9 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 |
+| 0.40 | 0.00 | 0.32 | 0.43 | 0.61 | 2.4 | 0.00 | 1.00 | 0.00 | 0.00 | 0.00 |
 
 ### Predictions, phase A
 
 | # | Prediction | Observed | Verdict |
 |---|---|---|---|
 | P1.1 | Spanning midpoint overlaps 0.55–0.65 (site percolation 0.593), and the curve is steeper on `sheet2048` | Midpoint 0.625 [0.615, 0.640] on both sizes. The fitted widths are equal, because both transitions fall inside one step of the φ grid (0.66 → 0.59), so a difference in steepness can't be resolved. | **Fail** (steepness unresolved) |
-| P1.2 | Gradient, direction and regeneration collapse at or above the spanning midpoint | Regeneration 0.680, direction 0.720, gradient 0.635, against spanning 0.625 | **Pass** |
+| P1.2 | Gradient, direction and regeneration collapse at or above the spanning midpoint | Regeneration 0.680, direction 0.720, gradient 0.630, against spanning 0.625 | **Pass** |
 | P1.3 | Below threshold, regeneration fails toward two heads, not none | At φ ≤ 0.52 every fragment regenerated two heads (60/60 on `sheet512`); none were headless | **Pass** |
-| P1.4 | Shunts do more damage than insulators (higher midpoints) | Regeneration 0.905 against 0.680; gradient 0.855 against 0.635 | **Pass** |
+| P1.4 | Shunts do more damage than insulators (higher midpoints) | Regeneration 0.905 against 0.680; gradient 0.855 against 0.630 | **Pass** |
 | P1.5 | Clustered placement keeps spanning down to lower φ | 0.615 against 0.625. The intervals overlap, so the difference isn't significant. | **Pass** (marginal) |
 | P1.6 | Voltage reach changes little with φ | Falls to 52% of intact by φ = 0.52 | **Fail** |
 | control | Holes behave exactly like insulators | Identical on every readout and seed | **Pass** |
@@ -97,13 +97,13 @@ Start at φ = 0.50, 12 animals per row:
 | Mute cells | Rule | Percolated | Days to span | Fuel spent | Invasions / squeezes | φ at day 30 | One head: day 0 / 5 / 10 / 30 |
 |---|---|---|---:|---:|---|---:|---|
 | insulator | invasion | 12/12 | 1.80 | 29.4 | 223 / 0 | 1.00 | 0.00 / 1.00 / 1.00 / 1.00 |
-| insulator | squeezing | 12/12 | 0.96 | 3.6 | 0 / 108 | 0.74 | 0.00 / 0.83 / 0.75 / 0.75 |
-| insulator | switched | 12/12 | 1.80 | 9.3 | 45 / 102 | 0.83 | 0.00 / 0.92 / 1.00 / 1.00 |
-| insulator | mixed | 12/12 | 0.67 | 15.3 | 80 / 144 | 1.00 | 0.00 / 1.00 / 1.00 / 1.00 |
-| shunt | invasion | 12/12 | 1.80 | 29.4 | 223 / 0 | 1.00 | 0.00 / 0.00 / 0.00 / 0.08 |
-| shunt | squeezing | 12/12 | 0.96 | 3.6 | 0 / 108 | 0.74 | 0.00 / 0.00 / 0.00 / 0.00 |
+| insulator | squeezing | 12/12 | 1.22 | 3.6 | 0 / 108 | 0.74 | 0.00 / 0.83 / 0.67 / 0.67 |
+| insulator | switched | 12/12 | 1.80 | 9.3 | 45 / 102 | 0.83 | 0.00 / 1.00 / 1.00 / 1.00 |
+| insulator | mixed | 12/12 | 0.53 | 15.6 | 83 / 141 | 1.00 | 0.00 / 1.00 / 1.00 / 1.00 |
+| shunt | invasion | 12/12 | 1.80 | 29.4 | 223 / 0 | 1.00 | 0.00 / 0.00 / 0.00 / 0.00 |
+| shunt | squeezing | 12/12 | 1.22 | 3.6 | 0 / 108 | 0.74 | 0.00 / 0.00 / 0.00 / 0.00 |
 | shunt | switched | 12/12 | 1.80 | 9.3 | 45 / 102 | 0.83 | 0.00 / 0.00 / 0.00 / 0.00 |
-| shunt | mixed | 12/12 | 0.67 | 15.3 | 80 / 144 | 1.00 | 0.00 / 0.00 / 0.17 / 0.08 |
+| shunt | mixed | 12/12 | 0.53 | 15.6 | 83 / 141 | 1.00 | 0.00 / 0.00 / 0.00 / 0.08 |
 
 **Sensitivity** (insulators; rates scaled from the defaults λ_inv = 0.01, λ_sq = 0.04):
 
@@ -122,9 +122,16 @@ Start at φ = 0.50, 12 animals per row:
 
 | # | Prediction | Observed | Verdict |
 |---|---|---|---|
-| P1.7 | Recovery tracks the time the healthy network first spans: off before it, on within a few days after | Before spanning: 0/96 checkpoints one-headed. Five or more days after: 94% for insulators, but only 4% for shunts. Pooled: 49%. | **Fail** as scored (passes for insulators) |
-| P1.8 | Squeezing alone stalls before percolation; invasion alone costs the most fuel | Squeezing reaches spanning fastest (0.96 days) and stalls only afterwards, at φ = 0.74. Invasion costs the most (29.4). | **Fail** (the stall part) |
+| P1.7 | Recovery tracks the time the healthy network first spans: off before it, on within a few days after | Before spanning: 0/96 checkpoints one-headed. Five or more days after: 92% for insulators (133/144), but only 1% for shunts (2/144). Pooled: 47%. | **Fail** as scored (passes for insulators) |
+| P1.8 | Squeezing alone stalls before percolation; invasion alone costs the most fuel | Squeezing reaches spanning in 1.22 days, faster than invasion (1.80), and stalls only afterwards, at φ = 0.74. The mixed rule is fastest (0.53). Invasion costs the most (29.4). | **Fail** (the stall part) |
 | P1.9 | Topology-switched is as fast as invasion and cheaper | Same days to span (1.80); fuel 9.3 against 29.4 | **Pass** |
+
+## Corrections (Codex review of PR #33)
+
+Two bugs were fixed and every affected number above was regenerated:
+
+- **Gradient fidelity now gives tied columns their average rank.** Every column holds many cells, and the old double-argsort ranking broke those ties arbitrarily, which pulled fidelity down. All 1,200 phase A animals were rebuilt from their seeds and re-measured (spanning and direction reproduced exactly; hole animals are identical to insulator animals by construction). Low-φ fidelity rose noticeably (0.44 → 0.60 at φ = 0.52), but the fitted fidelity midpoint moved only from 0.635 to 0.630, so P1.2 and P1.4 still pass.
+- **Invasion now copies the attacker that paid for it.** The fuel was charged to a randomly chosen attacker but the state of the first attacker in the list was copied. Phase B was rerun: invasion and switched rules are unchanged; squeezing now takes 1.22 days to span (was 0.96) and the mixed rule 0.53 (was 0.67). No verdict changed.
 
 ## What this shows
 
@@ -133,7 +140,7 @@ Start at φ = 0.50, 12 animals per row:
   - Below the threshold, the failure is always *two heads*. Each wound is cut off from the gradient that would tell it it's a tail, the same mechanism as the octanol junction block in `bioelectric-pattern-memory.md`. Scattered damage acts like a junction-blocking drug.
 - **Silent damage and active damage are different.**
   - Insulators only cut paths; they behave exactly like holes. Remove them and the body plan returns.
-  - Shunts stay connected and drain their neighbours. At high doses they depolarize healthy cells, whose expression then locks that state in, so the body plan is *erased*. Clearing every shunt later doesn't bring it back: 1 of 12 animals at day 30.
+  - Shunts stay connected and drain their neighbours. At high doses they depolarize healthy cells, whose expression then locks that state in, so the body plan is *erased*. Clearing every shunt later doesn't bring it back: at day 30, 0 of 12 animals under invasion and 1 of 12 under the mixed rule, though both rules leave no shunts.
   - This is the model's version of the preprint's point that damaged cells don't just fail to relay, they damp their neighbours. It adds a twist: damping is only reversible while the damage is short-lived.
 - **Topology decides which elimination mode pays off.**
   - Squeezing is cheap and fast while healthy cells surround most damaged ones, but it can't reach damaged cells in clusters, so it stalls with a quarter of the body still mute.

@@ -29,7 +29,7 @@
  "P1.2": {
   "estimate": {
    "spanning": 0.625,
-   "fidelity": 0.635,
+   "fidelity": 0.63,
    "direction": 0.72,
    "one_head": 0.6799999999999999
   },
@@ -39,8 +39,8 @@
     0.64
    ],
    "fidelity": [
-    0.62,
-    0.65
+    0.61,
+    0.645
    ],
    "direction": [
     0.7050000000000001,
@@ -68,7 +68,7 @@
  "P1.4": {
   "estimate": {
    "fidelity": [
-    0.635,
+    0.63,
     0.855
    ],
    "one_head": [
@@ -108,7 +108,7 @@
  "P1.7": {
   "estimate": {
    "one_head_before_spanning": 0.0,
-   "one_head_5d_after_spanning": 0.4930555555555556,
+   "one_head_5d_after_spanning": 0.46875,
    "checkpoints": [
     96,
     288

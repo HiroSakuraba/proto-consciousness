@@ -149,12 +149,20 @@ def healthy_clusters(plan: bs.Plan, healthy: np.ndarray) -> tuple[bool, float]:
     return bool(any(spans)), max(sizes) / int(healthy.sum())
 
 
+def rank_average(x: np.ndarray) -> np.ndarray:
+    """Ranks with ties given their average rank (as Spearman's correlation requires)."""
+    order = np.argsort(x, kind="stable")
+    ranks = np.empty(len(x))
+    ranks[order] = np.arange(len(x), dtype=float)
+    _, inverse, counts = np.unique(x, return_inverse=True, return_counts=True)
+    sums = np.bincount(inverse, ranks)
+    return sums[inverse] / counts[inverse]
+
+
 def _spearman(a: np.ndarray, b: np.ndarray) -> float:
     if len(a) < 3 or np.std(a) == 0 or np.std(b) == 0:
         return 0.0
-    ra = np.argsort(np.argsort(a)).astype(float)
-    rb = np.argsort(np.argsort(b)).astype(float)
-    return float(np.corrcoef(ra, rb)[0, 1])
+    return float(np.corrcoef(rank_average(a), rank_average(b))[0, 1])
 
 
 def _view_without(body: bs.Body, mute: np.ndarray) -> bs.Body:
@@ -354,22 +362,21 @@ def phase_b_run(args: tuple) -> dict:
                 continue
             attackers = [j for j in nb[cell] if ready[j]]
             h = sum(1 for j in nb[cell] if healthy[j])
-            done = False
+            donor = None
             if mode_sq and h >= 3 and len(attackers) >= 3 and rng.random() < LAMBDA_SQ * scale_sq:
                 share = COST_SQ * bs.ESSENTIAL / len(attackers)
                 for j in attackers:
                     body.fuel[j] -= share
                 spent += COST_SQ * bs.ESSENTIAL
                 events["squeezing"] += 1
-                done = True
+                donor = attackers[rng.integers(len(attackers))]  # one encircler divides into the space
             elif mode_inv and attackers and rng.random() < LAMBDA_INV * scale_inv * h / 4.0:
-                j = attackers[rng.integers(len(attackers))]
-                body.fuel[j] -= COST_INV * bs.ESSENTIAL
+                donor = attackers[rng.integers(len(attackers))]
+                body.fuel[donor] -= COST_INV * bs.ESSENTIAL
                 spent += COST_INV * bs.ESSENTIAL
                 events["invasion"] += 1
-                done = True
-            if done:
-                _clear_mute(t, cell, attackers[0], mute, nb)
+            if donor is not None:
+                _clear_mute(t, cell, donor, mute, nb)
                 healthy[cell] = True
         body.step(1)
     return {"variant": variant, "rule": rule, "seed": seed, "scale_inv": scale_inv, "scale_sq": scale_sq,
