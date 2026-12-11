@@ -107,8 +107,13 @@ class Body:
         return Body(self.plan, self.tissue.copy(), self.mito.copy(), self.fuel.copy(), self.energy, self.hours)
 
 
-def new_body(plan: Plan, seed: int, p: BioParams | None = None, noise: float = 0.03) -> Body:
-    """Develop a one-headed body: head cap depolarized, trunk polarized, weak genomic polarity."""
+def new_body(plan: Plan, seed: int, p: BioParams | None = None, noise: float = 0.03,
+             setup=None) -> Body:
+    """Develop a one-headed body: head cap depolarized, trunk polarized, weak genomic polarity.
+
+    ``setup``, if given, is called with the fresh tissue before it matures (to place
+    perturbations that should be present during development).
+    """
     p = plan.params(BIO if p is None else p)  # read the module setting at call time
     rng = np.random.default_rng(seed)
     n = plan.width * plan.height
@@ -120,6 +125,8 @@ def new_body(plan: Plan, seed: int, p: BioParams | None = None, noise: float = 0
     tissue = BioelectricTissue(n, grid_edges(plan.width, plan.height), p, v=v, x=np.clip(x, 0, 1), bias=bias,
                                rng=rng)
     body = Body(plan, tissue, np.ones(n), np.full(n, NORMAL_FUEL), TissueEnergetics(ESSENTIAL, OPTIONAL))
+    if setup is not None:
+        setup(tissue)
     body.step(24 * MATURE_DAYS)
     return body
 
@@ -220,7 +227,7 @@ def regrow(body: Body, days: int = MATURE_DAYS) -> Body:
     src = rows * plan.width + source_col[cols]
     # Every per-cell state and perturbation moves with the cells it belongs to (a patch or
     # clamp lands where its cells land). The genomic bias is positional and stays put.
-    for name in ("v", "x", "s", "r", "g_leak_scale", "kir_scale", "x_clamp"):
+    for name in ("v", "x", "s", "r", "g_leak_scale", "kir_scale", "x_clamp", "source_scale", "sink_rate"):
         setattr(t, name, getattr(t, name)[src].copy())
     t.junction = _remap_junctions(t, src)
     t.alive = np.ones(t.n, dtype=bool)

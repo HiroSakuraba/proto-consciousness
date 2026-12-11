@@ -1,0 +1,168 @@
+{
+ "P1.1": {
+  "estimate": {
+   "midpoint_512": 0.625,
+   "width_512": 0.0196237984592942,
+   "width_2048": 0.0196237984592942,
+   "site_percolation": 0.5927
+  },
+  "interval_95": {
+   "midpoint_512": [
+    0.615,
+    0.64
+   ],
+   "width_512": [
+    0.012840745918873336,
+    0.024259368197691724
+   ],
+   "width_2048": [
+    0.004,
+    0.02704832950787728
+   ]
+  },
+  "parts": {
+   "midpoint_overlaps_0.55_0.65": true,
+   "steeper_on_2048": false
+  },
+  "pass": false
+ },
+ "P1.2": {
+  "estimate": {
+   "spanning": 0.625,
+   "fidelity": 0.635,
+   "direction": 0.72,
+   "one_head": 0.6799999999999999
+  },
+  "interval_95": {
+   "spanning": [
+    0.615,
+    0.64
+   ],
+   "fidelity": [
+    0.62,
+    0.65
+   ],
+   "direction": [
+    0.7050000000000001,
+    0.73
+   ],
+   "one_head": [
+    0.665,
+    0.6950000000000001
+   ]
+  },
+  "parts": {
+   "fidelity": true,
+   "direction": true,
+   "one_head": true
+  },
+  "pass": true
+ },
+ "P1.3": {
+  "estimate": {
+   "two_heads_below_0.52": 1.0,
+   "headless_below_0.52": 0.0
+  },
+  "pass": true
+ },
+ "P1.4": {
+  "estimate": {
+   "fidelity": [
+    0.635,
+    0.855
+   ],
+   "one_head": [
+    0.6799999999999999,
+    0.905
+   ]
+  },
+  "note": "[insulator, shunt] midpoints",
+  "parts": {
+   "fidelity": true,
+   "one_head": true
+  },
+  "pass": true
+ },
+ "P1.5": {
+  "estimate": {
+   "random": 0.625,
+   "clustered": 0.615
+  },
+  "pass": true
+ },
+ "P1.6": {
+  "estimate": {
+   "reach_ratio_0.52_vs_1.00": 0.52
+  },
+  "pass": false
+ },
+ "control_hole_equals_insulator": {
+  "estimate": {
+   "one_head_midpoints": [
+    0.6799999999999999,
+    0.6799999999999999
+   ]
+  },
+  "pass": true
+ },
+ "P1.7": {
+  "estimate": {
+   "one_head_before_spanning": 0.0,
+   "one_head_5d_after_spanning": 0.4930555555555556,
+   "checkpoints": [
+    96,
+    288
+   ]
+  },
+  "pass": false
+ },
+ "P1.8": {
+  "parts": {
+   "insulator": {
+    "squeeze_stalls": false,
+    "invasion_most_fuel": true
+   },
+   "shunt": {
+    "squeeze_stalls": false,
+    "invasion_most_fuel": true
+   }
+  },
+  "pass": false
+ },
+ "P1.9": {
+  "estimate": {
+   "insulator": {
+    "invasion": [
+     1.7951388888888886,
+     29.392000000000127
+    ],
+    "switched": [
+     1.7951388888888886,
+     9.34174999999999
+    ]
+   },
+   "shunt": {
+    "invasion": [
+     1.7951388888888886,
+     29.392000000000127
+    ],
+    "switched": [
+     1.7951388888888886,
+     9.34174999999999
+    ]
+   }
+  },
+  "note": "[days to percolate, fuel spent]",
+  "parts": {
+   "insulator": {
+    "as_fast": true,
+    "cheaper": true
+   },
+   "shunt": {
+    "as_fast": true,
+    "cheaper": true
+   }
+  },
+  "pass": true
+ }
+}
