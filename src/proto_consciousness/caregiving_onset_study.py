@@ -215,7 +215,7 @@ def step(state: State, cfg: Config, tick: int, *, dependent: bool, test_mod: str
     state.stock += SUPPLY_MEAN * (0.5 + pulse * 2.0) - ORGANISM_CELLS * ESSENTIAL - give
     own_served = 1.0 if state.stock >= 0 else 0.0
     state.stock = max(state.stock, 0.0)
-    out = {"distress": distress, "rescue": give, "own_served": own_served}
+    out = {"distress": distress, "rescue": give, "own_served": own_served, "hub_activity": float(y[:HUB].mean())}
     if dependent:
         state.dependent += give
         need = DEPENDENT_CELLS * ESSENTIAL
@@ -257,11 +257,14 @@ def test(state: State, cfg: Config, day: float) -> dict:
     probe.dependent = 0.0
     mod = "activate" if cfg.activation_day == day else ("silence" if cfg.silence_day == day else None)
     rows = [step(probe, cfg, P(day) + k, dependent=True, test_mod=mod or "test") for k in range(TEST_TICKS)]
-    base_rows = [step(copy.deepcopy(state), cfg, P(day), dependent=False, test_mod="test") for _ in range(3)]
+    # Baseline without a dependent: three consecutive ticks from one copy, so each sample
+    # gets its own supply pulse, input noise and transmission failures.
+    base = copy.deepcopy(state)
+    base_rows = [step(base, cfg, P(day) + k, dependent=False, test_mod="test") for k in range(3)]
     ev = np.mean([r["events"] for r in base_rows], axis=0)
     return {"day": day, "rescue": float(np.mean([r["rescue"] for r in rows[2:]])),
             "dependent_served": float(np.mean([r["dependent_served"] for r in rows[2:]])),
-            "hub_drive": float(np.mean([r["rescue"] > 0 for r in rows])),
+            "hub_activity": float(np.mean([r["hub_activity"] for r in rows])),  # mean Gal-hub output
             "tsi": selectivity(state.syn), "events_gal": float(ev[:HUB].mean()),
             "events_bystander": float(ev[HUB:].mean()),
             "event_size": float(np.mean([r["event_size"] for r in base_rows])),
@@ -353,6 +356,8 @@ def score_predictions(rows: list[dict]) -> dict:
                                and per("transient_ablation", 19).mean() > 0.5 * adult
                                and per("transient_ablation", 40).mean() > 0.8 * adult),
         "adult_no_effect": bool(abs(per("adult_ablation", 40).mean() - adult) < 0.1 * adult),
+        "activation_raises_hub_activity": bool(per("early_activation", 14, "hub_activity").mean()
+                                               > 1.5 * per("normal", 14, "hub_activity").mean()),
         "activation_no_rescue": bool(per("early_activation", 14).mean() < 0.5 * adult),
         "silenced_none": bool(per("hub_silenced", 15).max() == 0.0),
     }

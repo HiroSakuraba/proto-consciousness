@@ -60,8 +60,8 @@ The paper shows young mice start caring for pups overnight between P14 and P15. 
 | Context ("hippocampal") share | 25.1% | 18.3% | 25% → 4.5% |
 | Mature fraction | 0.10 | 0.92 | more mushroom spines, fewer filopodia |
 | Selectivity (TSI, + = dependent) | −0.97 | +0.20 | caregiver-tuned → pup-tuned |
-| Transmission events per tick (sPSC-frequency analogue) | 15.2 | 8.0 | frequency **rises** |
-| Mean event size (amplitude analogue) | 0.017 | 0.051 | amplitude unchanged |
+| Transmission events per tick (sPSC-frequency analogue) | 15.0 | 8.0 | frequency **rises** |
+| Mean event size (amplitude analogue) | 0.019 | 0.052 | amplitude unchanged |
 | Bystander convergence | 60 | 60 | Gal-negative neurons: no pruning |
 
 With context tagged at 95%, the context share falls to 5.4% and selectivity rises to +0.49. That matches the paper.
@@ -71,15 +71,15 @@ With context tagged at 95%, the context share falls to 5.4% and selectivity rise
 | # | Prediction | Observed | Verdict |
 |---|---|---|---|
 | P3.1 | Rule T: near-zero rescue at P14, near adult at P15 (a step); TSI flips sign | Highest P14 rescue 0.07; lowest P15 rescue 0.42; P15 equals adult; TSI flips in 30/30 | **Pass** |
-| P3.2 | Convergence about 60 → 15 and context share about 25% → 5%; event frequency rises while synapse count falls, size unchanged; bystander unchanged | Convergence 60 → 16.6 and bystander unchanged; but context share only 25% → 18%, event frequency falls (15 → 8), event size triples | **Partial** |
-| P3.3 | Chronic: no onset; transient: none at P15, onset after P18, adult normal; adult ablation: no effect; early activation: drive up, rescue not; silencing: no rescue | All as predicted. Early activation raises P14 rescue to 0.13, still only 22% of adult. | **Pass** |
+| P3.2 | Convergence about 60 → 15 and context share about 25% → 5%; event frequency rises while synapse count falls, size unchanged; bystander unchanged | Convergence 60 → 16.6 and bystander unchanged; but context share only 25% → 18%, event frequency falls (15.0 → 8.0), event size triples (0.019 → 0.052) | **Partial** |
+| P3.3 | Chronic: no onset; transient: none at P15, onset after P18, adult normal; adult ablation: no effect; early activation: drive up, rescue not; silencing: no rescue | All as predicted. Early activation triples mean hub output at P14 (0.14 → 0.41) but raises rescue only to 0.13, 22% of adult. | **Pass** |
 | P3.4 | Early exposure does not move onset under T, but does under H | Unmoved under T. Under H there is no onset with or without exposure, so the test cannot discriminate as designed. | **Half** |
 | P3.5 | H keeps the hub caregiver-tuned; Q works against onset | H: TSI −0.99, context share rises to 49%. Q prunes the hub to about 2 inputs per unit, including all dependent inputs. | **Pass** |
 
 ## What this shows
 
 - **A timed, programmed pruning reproduces the paper's whole set of phenotypes.** One rule gives the overnight step, the retuning, the input pruning, the cell-type specificity, and every ablation and activation result. That includes the asymmetry where transient loss delays onset while chronic loss abolishes it.
-- **The behaviour comes from subtraction.** Raising hub gain before the window adds activity but almost no targeted rescue. What's missing at P14 is selectivity, not drive.
+- **The behaviour comes from subtraction.** Raising hub gain ×3 before the window triples hub output (0.14 → 0.41) but adds almost no targeted rescue. What's missing at P14 is selectivity, not drive.
 - **Activity-based pruning cannot do it.**
   - The Hebbian rule keeps whatever correlates with the hub's current activity, which before P15 is caregiver and context input. It entrenches the juvenile tuning.
   - The quiet-synapse rule prunes inputs that are silent until a dependent appears, which is exactly the inputs the behaviour needs. It strips the hub almost bare.
@@ -96,6 +96,7 @@ With context tagged at 95%, the context share falls to 5.4% and selectivity rise
 - **Maturation timing.** Survivors mature at P14.75 rather than at the end of the window. At P15.0 they would mature on the exact tick of the P15 test, and onset would read as P16. With removal at 0.3 per tick, about 98% of tagged synapses are gone by P14.75.
 - **Caregiver supply** is a synthetic stream of supply pulses (rate 0.25 per tick), not the trilogy environment's vascular inlet. The organism's fuel is a simple ledger: it pays 48 cells' essential demand and whatever it gives away.
 - **Rule Q has no maturation step**; it only prunes. Rules H and Q act on both hubs, since they don't depend on cell type. Rule T tags only the Gal hub.
+- **Hub activity** is the mean output of the Gal hub over the test ticks. Baseline event counts and sizes come from three consecutive ticks of one copy of the animal, so each sample is an independent draw.
 - **Selectivity** is measured with noise-free probes: dependent channels at 1, versus caregiver channels at 1 plus context at 0.7.
 
 ## Caveats

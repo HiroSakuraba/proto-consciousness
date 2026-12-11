@@ -12,8 +12,8 @@
   "estimate": {
    "convergence": 16.558333333333334,
    "context_share": 0.18264932486258686,
-   "event_frequency_change": -7.204166666666667,
-   "event_size_ratio": 3.2944294797651823
+   "event_frequency_change": -6.991944444444444,
+   "event_size_ratio": 2.945047013723801
   },
   "interval_95": {
    "convergence": [
@@ -39,6 +39,7 @@
    "chronic_never": true,
    "transient_late": true,
    "adult_no_effect": true,
+   "activation_raises_hub_activity": true,
    "activation_no_rescue": true,
    "silenced_none": true
   },
@@ -46,6 +47,7 @@
    "chronic_never": true,
    "transient_late": true,
    "adult_no_effect": true,
+   "activation_raises_hub_activity": true,
    "activation_no_rescue": true,
    "silenced_none": true
   },
