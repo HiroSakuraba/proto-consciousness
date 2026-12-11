@@ -155,6 +155,8 @@ class BioelectricTissue:
     x_clamp: np.ndarray = None  # NaN where expression is free
     mute: np.ndarray = None     # mute cells: no polarity signal production, never head
     shunt: np.ndarray = None    # shunt mute cells: also destroy polarity signal at head rate
+    source_scale: np.ndarray = None  # per-cell multiplier on polarity-signal production (0 = silent)
+    sink_rate: np.ndarray = None  # per-cell extra polarity-signal destruction, per hour
     rng: np.random.Generator = field(default_factory=lambda: np.random.default_rng(0))
 
     def __post_init__(self) -> None:
@@ -174,6 +176,8 @@ class BioelectricTissue:
         self.x_clamp = np.full(n, np.nan) if self.x_clamp is None else self.x_clamp
         self.mute = np.zeros(n, dtype=bool) if self.mute is None else self.mute.astype(bool)
         self.shunt = np.zeros(n, dtype=bool) if self.shunt is None else self.shunt.astype(bool)
+        self.source_scale = np.ones(n) if self.source_scale is None else self.source_scale
+        self.sink_rate = np.zeros(n) if self.sink_rate is None else self.sink_rate
         self._a, self._b = self.edges[:, 0], self.edges[:, 1]
 
     # -- fast electrical relaxation --------------------------------------------------------
@@ -341,8 +345,8 @@ class BioelectricTissue:
         head = self.alive & (self.x < p.x_head) & ~self.mute
         # Polarity signal: made by every non-head cell, turned over, destroyed in consolidated
         # heads, spread through open junctions. Exact exponential update per tick.
-        source = (self.alive & ~head & ~self.mute) / p.tau_s_h
-        loss = 1.0 / p.tau_s_h + (head | self.shunt) * p.k_head_h
+        source = (self.alive & ~head & ~self.mute) * self.source_scale / p.tau_s_h
+        loss = 1.0 / p.tau_s_h + (head | self.shunt) * p.k_head_h + self.sink_rate
         s_eq = source / loss
         s = s_eq + (self.s - s_eq) * np.exp(-hours * loss)
         self.s = np.where(self.alive, self._diffuse(s, p.d_s * hours), 0.0)
@@ -369,7 +373,8 @@ class BioelectricTissue:
 
     def copy(self) -> BioelectricTissue:
         clone = replace(self)
-        for name in ("v", "x", "s", "r", "m", "k_ext", "c", "bias", "alive", "junction", "g_leak_scale", "kir_scale", "x_clamp", "mute", "shunt"):
+        for name in ("v", "x", "s", "r", "m", "k_ext", "c", "bias", "alive", "junction", "g_leak_scale", "kir_scale",
+                     "x_clamp", "mute", "shunt", "source_scale", "sink_rate"):
             setattr(clone, name, getattr(self, name).copy())
         clone._a, clone._b = self._a, self._b
         return clone
