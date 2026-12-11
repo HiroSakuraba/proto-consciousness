@@ -523,6 +523,15 @@ def calibrate_scramble(sigma: float, target_pv: float) -> float:
     return 0.5 * (lo + hi)
 
 
+def rank_average(x: np.ndarray) -> np.ndarray:
+    """Ranks with ties given their average rank (as Spearman's correlation requires)."""
+    order = np.argsort(x, kind="stable")
+    ranks = np.empty(len(x))
+    ranks[order] = np.arange(len(x), dtype=float)
+    _, inverse, counts = np.unique(x, return_inverse=True, return_counts=True)
+    return np.bincount(inverse, ranks)[inverse] / counts[inverse]
+
+
 def bio_turnover(seeds: int = 8, rates=(0.005, 0.01, 0.02, 0.05), days: int = 30) -> dict:
     """Section 3.7: does the bioelectric body plan survive cell replacement? Each day a
     fraction of trunk cells is replaced by a copy of a random neighbour (relational) or
@@ -551,8 +560,8 @@ def bio_turnover(seeds: int = 8, rates=(0.005, 0.01, 0.02, 0.05), days: int = 30
                     body.step(24)
                 cols = body.cols
                 trunk_cells = cols >= PLAN.head_cols
-                ranks_c = np.argsort(np.argsort(cols[trunk_cells])).astype(float)
-                ranks_s = np.argsort(np.argsort(t.s[trunk_cells])).astype(float)
+                ranks_c = rank_average(cols[trunk_cells])  # columns repeat, so ties need average ranks
+                ranks_s = rank_average(t.s[trunk_cells])
                 fidelity = float(np.corrcoef(ranks_c, ranks_s)[0, 1])  # Spearman rho, signal vs column
                 grown = bs.regenerate(bs.cut(body, PLAN.cut))
                 rows.append({"fidelity": fidelity, "intact": bs.morphology(body)["label"],

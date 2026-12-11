@@ -80,7 +80,7 @@ In the regression of PV correlation on all three, rotation is the strongest pred
 
 Across 200 random well-conditioned matrices, error rises with orthogonality deviation (slope 0.28 bins per unit of deviation, r = 0.27).
 
-**Cell turnover in the bioelectric body plan** (section 3.7). Up to 5% of trunk cells per day were replaced for 30 days, either by a copy of a neighbour or by a naive cell. Under both rules the body kept a clean gradient (fidelity 0.999), stayed one-headed and regenerated one head.
+**Cell turnover in the bioelectric body plan** (section 3.7). Up to 5% of trunk cells per day were replaced for 30 days, either by a copy of a neighbour or by a naive cell. Under both rules the body kept a clean gradient (fidelity 0.9994, Spearman with tied columns given average ranks), stayed one-headed and regenerated one head. The fidelity is the same to many decimal places under every rule and rate: the trunk gradient is an attractor, and a day of relaxation after the last replacement erases the damage. So this tests whether turnover leaves a lasting mark, not how the body copes during turnover; a measurement taken before the day's relaxation would be the stronger test.
 
 ### Predictions
 
