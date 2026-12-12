@@ -4,6 +4,9 @@ seeds 0-3, the way tools/wm_search.py tuned it for the base cells.
 Stages (run from the repo root with PYTHONPATH=src):
   proxy   <n> <seeds> <out.json> <rng>      untrained tissue with pre-wired assemblies (fast screen)
   trained <proxy.json> <top> <seeds> <out>  real Hebbian training for the best proxy configs
+  local   <trained.json> <i,j> <n> <seeds> <out> <rng>
+                                            trained runs near configs i and j of a trained stage:
+                                            n perturbations of each (lognormal sd 0.25) plus two blends
   confirm <config.json> <seeds> <out>       training + distractor task, no / global / spatial beta
 
 Only the drives and the E<->I weights are searched (``SPACE``); synaptic plasticity, STP and the
@@ -141,6 +144,22 @@ def main(argv):
         configs = [d["configs"][i] for i in ranked]
         _pool_map(trained, [(i, c, s) for i, c in enumerate(configs) for s in seeds], out,
                   {"configs": configs, "from_proxy": ranked})
+    elif mode == "local":
+        src, pair, n, seeds, out, rng_seed = argv[1], argv[2], int(argv[3]), [int(s) for s in argv[4].split(",")], argv[5], int(argv[6])
+        d = json.load(open(src))
+        i, j = (int(k) for k in pair.split(","))
+        a, b = d["configs"][i], d["configs"][j]
+        rng = np.random.default_rng(rng_seed)
+
+        def clip(c):
+            return {k: float(np.clip(v, SPACE[k][0], SPACE[k][1])) for k, v in c.items()}
+
+        configs = []
+        for centre in (a, b):
+            configs += [clip({k: v * rng.lognormal(0.0, 0.25) for k, v in centre.items()}) for _ in range(n)]
+        configs += [{k: float(a[k] ** (1 - t) * b[k] ** t) for k in a} for t in (1 / 3, 2 / 3)]
+        _pool_map(trained, [(ci, c, s) for ci, c in enumerate(configs) for s in seeds], out,
+                  {"configs": configs, "centres": [i, j]})
     elif mode == "confirm":
         c, seeds, out = json.load(open(argv[1])), [int(s) for s in argv[2].split(",")], argv[3]
         _pool_map(confirm, [(c, s) for s in seeds], out, {"config": c})

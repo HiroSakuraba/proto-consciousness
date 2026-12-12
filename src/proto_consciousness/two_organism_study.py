@@ -538,6 +538,8 @@ def summarize(seed_results: list[dict]) -> dict:
     for a, b in (("spatial_beta", "no_beta"), ("spatial_beta", "global_beta"), ("global_beta", "no_beta"),
                  ("spatial_beta_kir41_ko", "spatial_beta"), ("spatial_beta_cx43_ko", "spatial_beta"),
                  ("spatial_beta_ko_clamp", "spatial_beta"), ("spatial_beta_astro_ca_clamp", "spatial_beta")):
+        if a not in ARMS or b not in ARMS:
+            continue
         for k in ("correct", "memory_index", "within_trial_memory_Hz", "within_trial_selectivity",
                   "neutral_probe_Hz", "distractor_index", "max_k_o"):
             d = []
@@ -583,6 +585,12 @@ def _strip(sr: dict) -> dict:
     return sr
 
 
+def _worker_init(cells: str, arms: tuple) -> None:
+    global ARMS
+    configure(cells)
+    ARMS = tuple(arms)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", default="eval")
@@ -590,11 +598,18 @@ def main() -> None:
     ap.add_argument("--trials-per-cue", type=int, default=2)
     ap.add_argument("--out", default="docs/experiments/two-organism-results.json.gz")
     ap.add_argument("--cells", default="base", choices=("base", "atlas"))
+    ap.add_argument("--arms", default=None, help="comma-separated subset of ARMS (default: all)")
     a = ap.parse_args()
     configure(a.cells)
+    global ARMS
+    if a.arms:
+        wanted = tuple(a.arms.split(","))
+        if set(wanted) - set(ARMS):
+            ap.error(f"unknown arms: {sorted(set(wanted) - set(ARMS))}")
+        ARMS = wanted
     seeds = EVAL_SEEDS if a.seeds == "eval" else (CALIBRATION_SEEDS if a.seeds == "cal" else [int(x) for x in a.seeds.split(",")])
     t0 = time.perf_counter()
-    with ProcessPoolExecutor(a.workers, initializer=configure, initargs=(a.cells,)) as pool:
+    with ProcessPoolExecutor(a.workers, initializer=_worker_init, initargs=(a.cells, ARMS)) as pool:
         ident = pool.submit(cell_identity)
         spaces = [pool.submit(cell_type_space, s) for s in seeds]
         results = list(pool.map(run_seed, seeds, [a.trials_per_cue] * len(seeds)))
