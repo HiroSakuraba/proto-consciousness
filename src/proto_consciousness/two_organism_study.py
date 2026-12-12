@@ -171,9 +171,10 @@ class Runner:
 
     def run(self, duration: float, stim: callable, beta_on: callable, *, learn: bool = False,
             scale: bool | None = None, record: bool = True, scale_every: float = 100.0,
-            post_step: callable | None = None) -> dict:
+            post_step: callable | None = None, on_spikes: callable | None = None) -> dict:
         """Advance the tissue. ``learn`` gates STDP (a third factor: plasticity is on only while a
-        stimulus is attended); ``scale`` runs homeostatic synaptic scaling (defaults to ``learn``)."""
+        stimulus is attended); ``scale`` runs homeostatic synaptic scaling (defaults to ``learn``).
+        ``on_spikes``, if given, is called with each step's spike vector (after ``post_step``)."""
         scale = learn if scale is None else scale
         pop = self.pop
         steps = int(round(duration / DT))
@@ -195,6 +196,8 @@ class Runner:
             s = pop.step(DT, i_ext, b, learn=learn, w_max=W_MAX, a_plus=A_PLUS, a_minus=A_MINUS)
             if post_step is not None:
                 post_step(pop, t)
+            if on_spikes is not None:
+                on_spikes(s)
             if record:
                 counts += s[e_idx]
                 col_spk += np.bincount(pop.column[s & pop.is_exc], minlength=COLS)
