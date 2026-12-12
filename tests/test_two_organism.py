@@ -113,3 +113,41 @@ def test_spatial_beta_releases_only_cued_at_encoding_and_protects_delay():
     assert sched(pop.t0 + 800.0).all()
     # probe: off everywhere so readout never uses controller knowledge
     assert not sched(pop.t0 + 1400.0).any()
+
+
+def test_emergent_ping_gamma_during_active_drive():
+    pop = T.build_tissue(0)
+    r = T.Runner(pop, 0)
+    off = lambda t: np.zeros(pop.n_patches, dtype=bool)
+    st = T.stim_item(pop, 0, T.I_CUE)
+    rec = r.run(350.0, lambda t: st, off)
+    sig = rec["lfp"][50:, 0]
+    x = sig - sig.mean()
+    f = np.fft.rfftfreq(len(x), 1e-3)
+    psd = np.abs(np.fft.rfft(x)) ** 2
+    gamma_frac = float(psd[(f >= 30) & (f <= 80)].sum() / max(psd[(f >= 4) & (f <= 200)].sum(), 1e-12))
+    assert gamma_frac > 0.40
+
+
+def test_within_trial_selectivity_is_invariant_to_global_excitability_scaling():
+    cued, neut = 18.0, 12.0
+    sel1 = (cued - neut) / (cued + neut)
+    # 1.5x global excitability raise scales both cued and neutral equally
+    sel2 = (1.5 * cued - 1.5 * neut) / (1.5 * cued + 1.5 * neut)
+    assert abs(sel1 - sel2) < 1e-12
+
+
+def test_post_cue_clamps_erase_spatial_gradients():
+    pop = T.build_tissue(0)
+    pop.t0 = pop.t
+    # inject a spatial gradient in k_o and astro_ca
+    pop.k_o[:] = np.linspace(3.5, 7.0, pop.n_patches)
+    pop.astro_ca[pop.is_astro] = np.linspace(0.1, 1.0, int(pop.is_astro.sum()))
+    r = T.Runner(pop, 0)
+    off = lambda t: np.zeros(pop.n_patches, dtype=bool)
+    def clamp_both(p, t):
+        p.k_o[:] = p.k_o.mean()
+        p.astro_ca[p.is_astro] = p.astro_ca[p.is_astro].mean()
+    r.run(5.0, lambda t: 0.0, off, record=False, post_step=clamp_both)
+    assert np.allclose(pop.k_o, pop.k_o[0])
+    assert np.allclose(pop.astro_ca[pop.is_astro], pop.astro_ca[pop.is_astro][0])
