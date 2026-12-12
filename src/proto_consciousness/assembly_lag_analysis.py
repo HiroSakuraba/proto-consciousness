@@ -309,14 +309,30 @@ def analyze(root, development_seeds=DEVELOPMENT, held_out_seeds=HELD_OUT):
     return results
 
 
+def analyze_swaps(root, development_seeds=DEVELOPMENT, held_out_seeds=HELD_OUT):
+    """The state-swap part alone, for runs made with ``--arms instant`` (no delay arms)."""
+    development, held_out = (load_study(root, seeds) for seeds in (development_seeds, held_out_seeds))
+    correct = [int(np.sum(r["probe_calls"][r["keys"][:, 0] == 0] == r["keys"][r["keys"][:, 0] == 0, 2]))
+               for r in held_out]
+    total = [int(np.sum(r["keys"][:, 0] == 0)) for r in held_out]
+    out = {"development": list(development_seeds), "held_out": list(held_out_seeds),
+           "pre_swap_decoding": decode_late(development, held_out), "swaps": score_swaps(held_out),
+           "instant_recall": {"correct": sum(correct), "trials": sum(total),
+                              "accuracy": bootstrap(np.array(correct) / np.array(total))}}
+    if out["instant_recall"]["correct"] != out["swaps"]["native"]["original_recall"]:
+        raise ValueError("Archived instant-arm spikes and native probe scores disagree")
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("traces", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--development", type=int, nargs="+", default=DEVELOPMENT)
     parser.add_argument("--held-out", type=int, nargs="+", default=HELD_OUT)
+    parser.add_argument("--swaps-only", action="store_true", help="for traces collected with --arms instant")
     args = parser.parse_args()
-    result = analyze(args.traces, args.development, args.held_out)
+    result = (analyze_swaps if args.swaps_only else analyze)(args.traces, args.development, args.held_out)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
 

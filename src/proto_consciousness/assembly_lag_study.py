@@ -9,8 +9,9 @@ import argparse
 import numpy as np
 
 from .cell_model import ExcitatoryDelays
+from . import two_organism_study as T
 from .two_organism_study import (
-    COLS, DT, I_CUE, I_PROBE, Runner, T_CUE, T_DISTRACT, T_END, T_PROBE,
+    COLS, DT, Runner, T_CUE, T_DISTRACT, T_END, T_PROBE,
     beta_schedule, stim_item, train,
 )
 
@@ -95,8 +96,9 @@ def probe_runner(trained, arm, cue, distractor, noise_seed):
     install_delays(pop, arm, noise_seed // 100)
     pop.t0 = pop.t
     runner = Runner(pop, noise_seed)
-    cue_current, distractor_current = stim_item(pop, cue, I_CUE), stim_item(pop, distractor, I_CUE)
-    probe_current = np.where(pop.is_exc, I_PROBE, 0.0)
+    # drives are read from the study module at call time, so ``configure`` can change them
+    cue_current, distractor_current = stim_item(pop, cue, T.I_CUE), stim_item(pop, distractor, T.I_CUE)
+    probe_current = np.where(pop.is_exc, T.I_PROBE, 0.0)
 
     def stim(t):
         x = t - pop.t0
@@ -128,10 +130,10 @@ def tail(runner, stim, beta, original, donor):
 
 
 def collect_seed(job):
-    seed, output, reps, repeats = job
+    seed, output, reps, repeats, arms = job
     trained, learning = train(seed, reps=reps)
     traces, states, trial_keys, swap_rows, swap_keys = [], [], [], [], []
-    for arm in ARMS:
+    for arm in arms:
         for rep in range(repeats):
             for first in range(2):
                 cues = [first * 2, first * 2 + 1]
@@ -185,12 +187,15 @@ def main():
     parser.add_argument("--training-reps", type=int, default=2)
     parser.add_argument("--repeats", type=int, default=2)
     parser.add_argument("--seeds", type=int, nargs="+", default=DEVELOPMENT + HELD_OUT)
+    parser.add_argument("--cells", default="base", choices=("base", "atlas"))
+    parser.add_argument("--arms", nargs="+", default=list(ARMS), choices=ARMS,
+                        help="delay arms to run (the state swaps use only 'instant')")
     args = parser.parse_args()
     if min(args.workers, args.training_reps) < 1 or args.repeats < 2 or len(set(args.seeds)) != len(args.seeds):
         parser.error("Use positive worker and training counts, at least two repeats, and distinct seeds")
     args.output.mkdir(parents=True, exist_ok=True)
-    jobs = [(s, args.output, args.training_reps, args.repeats) for s in args.seeds]
-    with ProcessPoolExecutor(args.workers) as workers:
+    jobs = [(s, args.output, args.training_reps, args.repeats, tuple(args.arms)) for s in args.seeds]
+    with ProcessPoolExecutor(args.workers, initializer=T.configure, initargs=(args.cells,)) as workers:
         list(workers.map(collect_seed, jobs))
 
 

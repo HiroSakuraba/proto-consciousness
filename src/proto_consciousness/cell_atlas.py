@@ -284,18 +284,82 @@ def z_scores(feat: dict, scales: dict) -> dict:
     return z
 
 
+BLOCK_PENALTY = 50.0        # loss added per failed check in BLOCK_GRID
+
+
 def fit_loss(feat: dict, scales: dict, x, prior: np.ndarray, prior_weight: float = 0.5,
              extra_scale: np.ndarray = EXTRA_SCALE) -> float:
     x = np.asarray(x, float)
     n = len(FIT_PARTS)
     pr = prior_weight * float(np.sum((x[:n] - prior) ** 2)) + 0.1 * float(np.sum((x[n:] / extra_scale) ** 2))
-    return sum(v * v for v in z_scores(feat, scales).values()) + pr
+    block = BLOCK_PENALTY * sum(bool(feat.get(k, False)) for k in BLOCK_CHECKS)
+    return sum(v * v for v in z_scores(feat, scales).values()) + pr + block
 
 
 def evaluate(families, xs, ctx=None) -> list[dict]:
     """Step protocol for many candidates in one population; Scala-feature dicts in order."""
     profs = [make_profile(f, x) for f, x in zip(families, xs)]
     return [to_scala(f) for f in cm.ephys_batch([(p, None) for p in profs], step_ms=STEP_MS, settle_ms=SETTLE_MS)]
+
+
+# ---------------------------------------------------------------------------
+# Depolarization-block checks
+# ---------------------------------------------------------------------------
+# The step protocol never asks a cell to keep firing under strong drive or raised [K+]o, and a fit
+# can trade that away: the stage 2 refit's IT cell stops firing at 700 pA, or at 250 pA in 6 mM
+# K+, and an active tissue reaches 7-9 mM. Each check is a 600 ms step at a clamped [K+]o; the
+# cell fails it when it fires under 2 Hz in the last 200 ms. A check's current is either absolute
+# (pA) or a multiple of the family's target rheobase. The base neuron_E passes every check.
+
+BLOCK_GRID = (("abs", 700.0, 3.5), ("abs", 1500.0, 3.5), ("rheo", 1.5, 6.0), ("rheo", 3.0, 6.0),
+              ("rheo", 1.5, 9.0))
+BLOCK_CHECKS = tuple(f"fails_{kind}{amp:g}_k{k:g}" for kind, amp, k in BLOCK_GRID)
+
+
+def block_checks(profiles, rheobase_pA, *, dt: float = 0.025, settle_ms: float = 500.0,
+                 step_ms: float = 600.0) -> list[dict]:
+    """Run every ``BLOCK_GRID`` check on every profile (``rheobase_pA``: one per profile) and
+    report, per profile, which checks fail and the late firing rate in each."""
+    n_c = len(BLOCK_GRID)
+    profs = [p for p in profiles for _ in range(n_c)]
+    n = len(profs)
+    patch = np.tile(np.arange(n_c), len(profiles))
+    k_clamp = np.array([k for _, _, k in BLOCK_GRID])
+    pop = cm.Population(profs, patch=patch, n_patches=n_c, ecs_volume_pl=np.full(n_c, 1e12),
+                        rng=np.random.default_rng(0))
+    pop.k_o[:] = k_clamp
+    zero = np.zeros(n)
+    for _ in range(int(settle_ms / dt)):
+        pop.step(dt, zero, zero)
+        pop.k_o[:] = k_clamp
+    amps = np.ravel([[a if kind == "abs" else a * r for kind, a, _ in BLOCK_GRID] for r in rheobase_pA])
+    i_dens = amps * 1e-6 / pop.area
+    late = np.zeros(n)
+    for k in range(int(step_ms / dt)):
+        s = pop.step(dt, i_dens, zero)
+        pop.k_o[:] = k_clamp
+        if k * dt >= step_ms - 200.0:
+            late += s
+    rate = late / 0.2
+    out = []
+    for i in range(len(profiles)):
+        r = rate[i * n_c:(i + 1) * n_c]
+        out.append({**{name: bool(r[j] < 2.0) for j, name in enumerate(BLOCK_CHECKS)},
+                    **{name.replace("fails_", "late_Hz_"): float(r[j]) for j, name in enumerate(BLOCK_CHECKS)}})
+    return out
+
+
+def evaluate_no_block(families, xs, rheobase_pA) -> list[dict]:
+    """``evaluate`` plus the block checks; ``rheobase_pA`` maps family -> target rheobase."""
+    feats = evaluate(families, xs)
+    checks = block_checks([make_profile(f, x) for f, x in zip(families, xs)], [rheobase_pA[f] for f in families])
+    return [{**f, **c} for f, c in zip(feats, checks)]
+
+
+def rheobase_targets(fit_tgt) -> dict:
+    """Each family's target rheobase (pA), the unit of the relative block checks."""
+    t = fit_tgt[fit_tgt.feature == "rheobase_pA"].set_index("family")["median"]
+    return {f: float(v) for f, v in t.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -360,6 +424,8 @@ class FitSpec:
 
 SINGLE = FitSpec(FIT_EXTRA, X_LOW, X_HIGH, EXTRA_SCALE, np.r_[0.4, 0.4, 4.0, 4.0],
                  np.r_[0.05, 0.05, 0.5, 0.5], np.r_[0.8, 0.8, 6.0, 6.0], evaluate)
+SINGLE_NO_BLOCK = FitSpec(FIT_EXTRA, X_LOW, X_HIGH, EXTRA_SCALE, np.r_[0.4, 0.4, 4.0, 4.0],
+                          np.r_[0.05, 0.05, 0.5, 0.5], np.r_[0.8, 0.8, 6.0, 6.0], evaluate_no_block)
 COMPARTMENTS = FitSpec(MC_EXTRA, MC_X_LOW, MC_X_HIGH, MC_EXTRA_SCALE, np.r_[0.4, 4.0, 4.0, 0.5, 0.5],
                        np.r_[0.05, 0.5, 0.5, 0.05, 0.05], np.r_[0.8, 6.0, 6.0, 1.0, 1.0], evaluate_compartments)
 
