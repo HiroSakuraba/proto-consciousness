@@ -1,9 +1,10 @@
 """Two model organisms on one cell model: neurons and non-neurons in one tissue.
 
-Tissue: a 4 x 2 sheet of patches. Each patch holds 16 glutamatergic and 4 GABAergic base
-neurons, one astrocyte and one progenitor (OPC-like), all built from ``cell_model`` profiles,
-sharing that patch's extracellular K+, glutamate and lactate. Astrocytes are Cx43-coupled to
-neighbouring patches; progenitors receive AMPA synapses from local excitatory neurons.
+Tissue: a 4 x 2 sheet of patches (columns wrap into a ring). Each patch holds 16 glutamatergic
+and 4 GABAergic base neurons, three astrocytes and one progenitor (OPC-like), all built from
+``cell_model`` profiles, sharing that patch's extracellular K+, glutamate and lactate. Astrocytes
+form a Cx43 syncytium within and between patches; progenitors receive AMPA synapses from local
+excitatory neurons.
 
 Experiments
 1. Cell identity: the step-current protocol on each base type against literature targets.
@@ -38,7 +39,7 @@ from . import cell_model as cm
 from . import latent_probe as lp
 
 COLS, ROWS = 4, 2
-N_E, N_I = 16, 4
+N_E, N_I, N_A = 16, 4, 3   # per patch: excitatory, inhibitory neurons, astrocytes (one progenitor)
 DT = 0.05                     # ms
 BIN = 25.0                    # ms, recording bin
 CALIBRATION_SEEDS = [0, 1, 2, 3]
@@ -74,10 +75,11 @@ def build_tissue(seed: int, *, astro_profile: cm.Profile = cm.ASTROCYTE) -> cm.P
     e_prof, i_prof = cm.NEURON_E, cm.NEURON_I
     profiles, patch = [], []
     for p in range(n_patch):
-        profiles += [e_prof] * N_E + [i_prof] * N_I + [astro_profile, cm.PROGENITOR]
-        patch += [p] * (N_E + N_I + 2)
+        profiles += [e_prof] * N_E + [i_prof] * N_I + [astro_profile] * N_A + [cm.PROGENITOR]
+        patch += [p] * (N_E + N_I + N_A + 1)
     patch = np.array(patch)
-    edges = [(r * COLS + c, r * COLS + c + 1) for r in range(ROWS) for c in range(COLS - 1)]
+    # columns wrap into a ring, so no column sits at an edge with fewer neighbours
+    edges = [(r * COLS + c, r * COLS + (c + 1) % COLS) for r in range(ROWS) for c in range(COLS)]
     edges += [(c, COLS + c) for c in range(COLS)]
     pop = cm.Population(profiles, patch=patch, n_patches=n_patch,
                         ecs_volume_pl=np.full(n_patch, 2.2 * (N_E + N_I)),
@@ -86,7 +88,9 @@ def build_tissue(seed: int, *, astro_profile: cm.Profile = cm.ASTROCYTE) -> cm.P
     col = patch % COLS
     pr, pc = patch // COLS, col
     same = patch[:, None] == patch[None, :]
-    near = (np.abs(pr[:, None] - pr[None, :]) + np.abs(pc[:, None] - pc[None, :])) == 1
+    dcol = np.abs(pc[:, None] - pc[None, :])
+    dcol = np.minimum(dcol, COLS - dcol)
+    near = (np.abs(pr[:, None] - pr[None, :]) + dcol) == 1
     e, i = pop.is_exc, pop.is_inh
     u = rng.random((n, n))
     no_self = ~np.eye(n, dtype=bool)
@@ -104,16 +108,24 @@ def build_tissue(seed: int, *, astro_profile: cm.Profile = cm.ASTROCYTE) -> cm.P
     w_ie, c_ie = draw(e, i, P_IE, 0.0, W_IE, 0.0)
     w_ii, c_ii = draw(i, i, P_II, 0.0, W_II, 0.0)
     w_ip, c_ip = draw(pop.is_prog, i, 0.3, 0.0, 0.5 * W_IE, 0.0)
+    # equalise each excitatory cell's total E->E and I->E input at birth, so the random wiring of a
+    # small network doesn't make one column more excitable than another before learning starts
+    ex = np.flatnonzero(e)
+    for w in (w_ee, w_ie):
+        tot = w[ex].sum(axis=1, keepdims=True)
+        w[ex] = np.where(tot > 0, w[ex] * tot.mean() / np.maximum(tot, 1e-12), 0.0)
     pop.w_ampa = w_ee + w_ei + w_ep
     pop.w_gaba = w_ie + w_ii + w_ip
     pop.conn = c_ee | c_ei | c_ep | c_ie | c_ii | c_ip
     pop.plastic = c_ee
     # each cell's synaptic budget: the summed strength of its plastic E inputs at birth
     pop.budget = np.where(pop.plastic, pop.w_ampa, 0.0)[pop.is_exc].sum(axis=1)
-    # gap junctions: astrocytes between neighbouring patches (Cx43); interneurons within a patch (Cx36)
-    astro = np.flatnonzero(pop.is_astro)
-    pairs = np.array([(astro[a], astro[b]) for a, b in edges])
-    pop.add_gap_junctions(pairs, "cx43")
+    # gap junctions: astrocytes form a Cx43 syncytium, all-to-all within a patch and one-to-one with
+    # each neighbouring patch; interneurons couple within a patch (Cx36)
+    by_patch = [np.flatnonzero(pop.is_astro & (patch == p)) for p in range(n_patch)]
+    pairs = [(a, b) for g in by_patch for k, a in enumerate(g) for b in g[k + 1:]]
+    pairs += [(a, b) for pa, pb in edges for a, b in zip(by_patch[pa], by_patch[pb])]
+    pop.add_gap_junctions(np.array(pairs), "cx43")
     ii = np.flatnonzero(i)
     ip = np.array([(a, b) for a in ii for b in ii if a < b and patch[a] == patch[b]])
     pop.add_gap_junctions(ip, "cx36")
@@ -187,8 +199,9 @@ class Runner:
                 if (k + 1) % per_bin == 0:
                     rates.append(counts * 1000.0 / BIN)
                     counts = np.zeros(len(e_idx))
-                    glia.append(np.concatenate([pop.v[astro], pop.k_o, pop.astro_ca[astro], pop.glu_o,
-                                                pop.lac_o, pop.atp[astro]]))
+                    per_patch = lambda x: x[astro].reshape(pop.n_patches, N_A).mean(axis=1)  # noqa: E731
+                    glia.append(np.concatenate([per_patch(pop.v), pop.k_o, per_patch(pop.astro_ca), pop.glu_o,
+                                                pop.lac_o, per_patch(pop.atp)]))
                     syn.append(pop.stp_u[e_idx] * pop.stp_x[e_idx])   # release efficacy of each E cell's synapses
             if scale and pop.t >= next_scale:
                 pop.synaptic_scaling(target_hz=TARGET_HZ, rate=SCALE_RATE)
@@ -393,6 +406,11 @@ def latent_analysis(seed_results: list[dict], type_spaces: list[dict], arm: str 
                       "twonn": float(np.nanmean([d["twonn"] for d in dims])),
                       "features": dims[0]["features"],
                       "late_delay_item_decoding": float(np.mean(decs)), "chance": 1.0 / COLS,
+                      # train on five organisms, test on the sixth: only meaningful where features line
+                      # up across organisms (patch-level glial state), not for per-neuron features
+                      "cross_organism_decoding": (lp.decode(lp.standardize(np.array(xs)), np.array(labels),
+                                                            np.array(groups))["accuracy"]
+                                                  if level == "glial" else float("nan")),
                       "rsa_stability": lp.rsa_stability(per_seed)}
     xs = np.vstack([np.array(ts["x"]) for ts in type_spaces])
     labs = np.concatenate([ts["labels"] for ts in type_spaces])
