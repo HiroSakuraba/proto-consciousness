@@ -154,6 +154,18 @@ CELL_TYPES = {"neuron_E": NEURON_E, "neuron_I": NEURON_I, "astrocyte": ASTROCYTE
 # Population of cells: all state as arrays
 # ---------------------------------------------------------------------------
 
+def _side_stream(rng: np.random.Generator) -> np.random.Generator:
+    """A generator derived from ``rng``'s current state without drawing from it: the bit
+    generator jumped far ahead (all NumPy versions this package supports), or, for a bit
+    generator that cannot jump, one seeded from a digest of its state."""
+    bg = rng.bit_generator
+    if hasattr(bg, "jumped"):
+        return np.random.Generator(bg.jumped())
+    import hashlib
+    digest = hashlib.sha256(repr(bg.state).encode()).digest()
+    return np.random.default_rng(int.from_bytes(digest[:8], "little"))
+
+
 def _vtrap(x, y):
     """x / (exp(x/y) - 1) without the 0/0 at x = 0."""
     small = np.abs(x / y) < 1e-6
@@ -206,8 +218,7 @@ class Population:
             fac = np.ones_like(expr)
             fac[:, :N_LEGACY_PARTS] = self.rng.lognormal(0.0, self.jitter, (n, N_LEGACY_PARTS))
             if expr.shape[1] > N_LEGACY_PARTS:
-                seq = getattr(self.rng.bit_generator, "seed_seq", None)
-                extra = np.random.default_rng(seq.spawn(1)[0] if seq is not None else 0)
+                extra = _side_stream(self.rng)
                 fac[:, N_LEGACY_PARTS:] = extra.lognormal(0.0, self.jitter, (n, expr.shape[1] - N_LEGACY_PARTS))
             expr = expr * fac
         self.expr = expr

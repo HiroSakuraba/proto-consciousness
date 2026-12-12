@@ -162,3 +162,25 @@ def test_adding_parts_does_not_change_seeded_tissue_draws():
     base = np.array([p.vector() for p in pop.profiles])
     np.testing.assert_array_equal(pop.expr[:, :n], base[:, :n] * rng.lognormal(0.0, 0.08, (pop.n, n)))
     np.testing.assert_array_equal(pop.v, np.where(pop.is_neuron, -70.0, -85.0) + rng.normal(0.0, 1.0, pop.n))
+
+
+def test_jitter_of_new_parts_depends_on_the_seed_and_leaves_the_main_stream_alone():
+    prof = cm.replace(cm.NEURON_E, expr=dict(cm.NEURON_E.expr, kv1=0.3, bk=0.2))
+    def pop(seed, bitgen=np.random.PCG64):
+        g = np.random.Generator(bitgen(seed))
+        return cm.Population([prof] * 5, patch=np.zeros(5, dtype=int), n_patches=1,
+                             ecs_volume_pl=np.array([1e9]), rng=g, jitter=0.1), g
+    k = cm.PART_NAMES.index("kv1")
+    a, ga = pop(1)
+    b, _ = pop(1)
+    c, _ = pop(2)
+    np.testing.assert_array_equal(a.expr[:, k:], b.expr[:, k:])          # reproducible
+    assert not np.allclose(a.expr[:, k:], c.expr[:, k:])               # seed-dependent
+    # the main stream continues exactly after the legacy jitter draw and the voltage draw
+    ref = np.random.Generator(np.random.PCG64(1))
+    ref.lognormal(0.0, 0.1, (5, cm.N_LEGACY_PARTS)); ref.normal(0, 1.0, 5)
+    assert ga.random() == ref.random()
+    # SFC64 cannot jump: its side stream still depends on the seed
+    d, _ = pop(1, np.random.SFC64)
+    e, _ = pop(2, np.random.SFC64)
+    assert not np.allclose(d.expr[:, k:], e.expr[:, k:])
