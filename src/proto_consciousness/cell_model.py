@@ -45,6 +45,7 @@ MG_O = 1.0           # mM extracellular Mg2+
 # normalised by STP_NORM, the efficacy at that spontaneous rate, so baseline coupling is unchanged.
 ENDFOOT_RATE, K_I_REST = 2e-3, 130.0   # 1/ms astrocyte endfoot K+ release to blood; resting [K+]i
 STP_U, STP_TAU_F, STP_TAU_D, STP_NORM = 0.0208, 1536.0, 200.0, 0.117
+TAU_GABA = 4.5  # ms, fast PV-like GABA_A decay time constant (emergent PING gamma)
 
 # ---------------------------------------------------------------------------
 # The shared parts list
@@ -381,7 +382,7 @@ class Population:
         # --- synaptic currents decay, then spikes deliver ---
         self.s_ampa *= np.exp(-dt / 3.0)
         self.s_nmda *= np.exp(-dt / 80.0)
-        self.s_gaba *= np.exp(-dt / 7.0)
+        self.s_gaba *= np.exp(-dt / TAU_GABA)
         self.stp_u = STP_U + (self.stp_u - STP_U) * np.exp(-dt / STP_TAU_F)
         self.stp_x = 1.0 + (self.stp_x - 1.0) * np.exp(-dt / STP_TAU_D)
         self.tr_pre *= np.exp(-dt / 16.8)
