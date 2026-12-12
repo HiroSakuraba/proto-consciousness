@@ -172,7 +172,109 @@ Every feature in every family now lies within 2.7 IQR-units.
   
   These are the next things to check. Our Kv3 and Kdr reference densities may be too high, or the leak may be standing in for the missing dendrite.
 
+## Stage 1: soma, axon initial segment and two dendrites
+
+Each cell now has four compartments, in `src/proto_consciousness/compartments.py`:
+- a soma;
+- an axon initial segment (AIS);
+- for pyramidal cells (IT, ET), a basal and an apical dendrite, both on the soma;
+- for interneurons, a proximal and a distal half of the dendritic tree.
+
+**Geometry is fixed per family** from the medians of Scala's traced cells (34 to 154 cells per family): soma radius, total and apical dendrite length, mean neurite radius, stems, maximum path distance, and AIS radius where it was traced. Tracing doesn't give everything, so these are stated choices, documented in the module:
+- axial resistivity 150 Ω·cm;
+- AIS 40 µm long, 0.5 µm radius where untraced;
+- spines double the pyramidal dendritic membrane;
+- stems are twice the mean neurite radius;
+- the apical trunk radius is 1 µm.
+
+**Channels are distributed by compartment:**
+- AIS Nav is 10× the soma's, and AIS Kv1 10× (Kole et al. 2007, 2008);
+- AIS Kv7 is 3×;
+- dendrites carry 0.2–0.3× of the soma's Nav and K⁺;
+- apical HCN is 3× (Magee 1998).
+
+**The fit** uses the same 13 channel levels and gene prior as before, plus five extras: kinetic rate, Nav offset, Kdr offset, one factor on every dendritic coupling, and one on AIS Nav density. Membrane area is no longer fitted. 25 generations took 30 minutes on Frank.
+
+**Checks:**
+- A soma-only cell matches `cell_model` to within about 2 mV at rest (ion concentrations are held fixed here) and 1.5% on input resistance.
+- The tree solver gives the analytic input resistance of a passive four-compartment cell to within 1%.
+- In the base cells, the spike crosses 0 mV in the AIS 0.1–0.3 ms before the soma.
+
+| Family | IT | ET | Pvalb | Sst | Vip | Lamp5 |
+|---|---:|---:|---:|---:|---:|---:|
+| Loss, single compartment (refit) | 23.7 | 22.5 | 24.9 | 22.8 | 25.5 | 30.0 |
+| Loss, stage 1 | 21.8 | 10.8 | 14.7 | 8.0 | 12.1 | 11.3 |
+
+### Misfit of the best stage 1 cell (z-score)
+
+| Family | Rest | R_in | τ | Sag | Rheobase | Max APs | AP threshold | AP width | Fast AHP |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| IT | −0.9 | 0.8 | −1.4 | 1.6 | 1.3 | 1.1 | −1.3 | −1.0 | −1.3 |
+| ET | 0.2 | 0.9 | −0.7 | −0.4 | 0.3 | 0.5 | −1.2 | 0.4 | −0.3 |
+| Pvalb | −0.4 | 0.3 | 0.3 | −0.4 | 0.2 | 0.3 | −1.4 | −1.4 | −0.3 |
+| Sst | 0.5 | 0.2 | 0.4 | −1.1 | 0.5 | −0.1 | −0.6 | −0.1 | 0.0 |
+| Vip | 0.7 | −0.6 | −0.1 | −0.4 | 0.1 | −1.0 | −0.8 | 0.2 | −0.2 |
+| Lamp5 | 1.0 | 0.3 | −0.0 | −0.0 | −0.9 | −0.6 | −0.4 | −0.6 | −0.7 |
+
+**Every feature in every family is now within 1.6 IQR-units**, against 2.7 for the single-compartment refit.
+
+### The two questions
+
+**Does the threshold miss go away?** Mostly. The somatic AP threshold is still lower than the atlas in every family, but the gap shrank in all six:
+
+| Family | Atlas (mV) | One compartment (mV) | Stage 1 (mV) | Gap: before → after (mV) |
+|---|---:|---:|---:|---:|
+| IT | −26.9 | −36.3 | −33.2 | 9.4 → 6.3 |
+| ET | −34.4 | −45.8 | −40.1 | 11.4 → 5.7 |
+| Pvalb | −29.6 | −50.8 | −40.4 | 21.2 → 10.8 |
+| Sst | −37.6 | −45.2 | −40.5 | 7.6 → 2.9 |
+| Vip | −31.6 | −42.9 | −35.4 | 11.3 → 3.8 |
+| Lamp5 | −24.2 | −39.9 | −26.6 | 15.7 → 2.4 |
+
+The threshold is now only 21% of the residual. PV keeps the largest gap; its fit also moved Kdr 8 mV *left* of Nav, unlike the other five families.
+
+**Do the Kdr and Kv3 cuts go away?** Mostly. Below, "fitted − gene prior" in log₂ units:
+
+| Family | Kdr: 1 compartment → stage 1 | Kv3: 1 compartment → stage 1 |
+|---|---:|---:|
+| IT | −2.8 → −0.3 | −2.1 → +0.4 |
+| ET | −1.8 → −0.4 | −0.8 → −1.0 |
+| Pvalb | −0.7 → −1.1 | −2.9 → −0.2 |
+| Sst | −3.4 → −1.4 | −2.4 → +0.1 |
+| Vip | −3.6 → −1.6 | −2.0 → +0.6 |
+| Lamp5 | −2.2 → −0.5 | −0.4 → −1.0 |
+
+- The large Kv3 cuts (4–8×) in IT, Pvalb, Sst and Vip are gone.
+- Kdr cuts shrank in five families, from 3.5–12× to at most 3×. Pvalb's grew a little, from 1.6× to 2.2×.
+- Kv3 in ET and Lamp5 went from 1.3–1.7× under to about 2× under.
+- Across all 13 parts, the mean |fitted − prior| fell from 1.05 to 0.83 log₂.
+
+So most of what looked like "Kdr and Kv3 too strong" was the single compartment standing in for missing membrane.
+
+### What still fights the genes
+
+| Part | Family | Fitted − prior (log₂) |
+|---|---|---:|
+| Km (Kv7) | IT | +2.4 |
+| Km (Kv7) | Vip | +2.2 |
+| Km (Kv7) | Lamp5 | +2.6 |
+| K2P | Pvalb | +3.5 |
+| Cav | ET | +2.2 |
+| NALCN | Vip | +2.1 |
+
+Nav is also 0.5–2.0 log₂ under its prior everywhere.
+
+- The Kv7 excess may belong in the AIS, where Kv7 is concentrated. Its AIS factor is fixed at 3× here.
+- Pvalb's K2P excess is a leak standing in for something not yet modelled.
+
+### Caveats
+
+- **Thin and borrowed geometry.** Lamp5's dendritic coupling hit the top of its range (×8). Its traced neurite radius (0.24 µm) is probably too thin for the stems, and the same holds, less sharply, for ET and Vip (×4–5). Pyramidal AIS radius is assumed, not traced.
+- **Fixed ions.** The compartment simulator holds ion concentrations fixed, so it is a model of the step protocol, not yet a tissue cell.
+- **One run per family.** IT is still the worst fit (loss 21.8). Its sag and rheobase are the largest remaining terms.
+
 ## Next
 
-1. **Stage 1.** Add soma, dendrite and axon compartments, so that input resistance and τ come from morphology rather than from area alone. An axon initial segment should move the somatic threshold to where Scala's cells have it.
-2. **Check the reference densities** of Kdr and Kv3, which every fit cuts well below their gene levels.
+1. **Use the fitted family cells in the tissue.** This means giving `Population` the four-compartment option, or a reduced two-compartment one, so the two-organism study can run atlas-matched IT, PV and SST cells.
+2. **Free the AIS Kv7 factor and refit**, to test whether the Km excess moves into the AIS.
+3. **Stage 3 (MAP-Elites).** Map which phenotypes this parts list can reach on each family's morphology.
