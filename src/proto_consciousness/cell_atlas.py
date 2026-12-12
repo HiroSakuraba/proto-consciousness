@@ -284,18 +284,81 @@ def z_scores(feat: dict, scales: dict) -> dict:
     return z
 
 
+BLOCK_PENALTY = 50.0        # loss added per failed depolarization-block check
+
+
 def fit_loss(feat: dict, scales: dict, x, prior: np.ndarray, prior_weight: float = 0.5,
              extra_scale: np.ndarray = EXTRA_SCALE) -> float:
     x = np.asarray(x, float)
     n = len(FIT_PARTS)
     pr = prior_weight * float(np.sum((x[:n] - prior) ** 2)) + 0.1 * float(np.sum((x[n:] / extra_scale) ** 2))
-    return sum(v * v for v in z_scores(feat, scales).values()) + pr
+    block = BLOCK_PENALTY * sum(bool(feat.get(k, False)) for k in BLOCK_CHECKS)
+    return sum(v * v for v in z_scores(feat, scales).values()) + pr + block
 
 
 def evaluate(families, xs, ctx=None) -> list[dict]:
     """Step protocol for many candidates in one population; Scala-feature dicts in order."""
     profs = [make_profile(f, x) for f, x in zip(families, xs)]
     return [to_scala(f) for f in cm.ephys_batch([(p, None) for p in profs], step_ms=STEP_MS, settle_ms=SETTLE_MS)]
+
+
+# ---------------------------------------------------------------------------
+# Depolarization-block checks
+# ---------------------------------------------------------------------------
+# The step protocol never asks a cell to keep firing under strong drive or raised [K+]o, and a fit
+# can trade that away (the stage 2 refit's IT cell blocks at 700 pA, or at 250 pA in 7 mM K+,
+# which an active tissue reaches). Each check is a 600 ms step; the cell counts as blocked when it
+# fires under 2 Hz in the last 200 ms while sitting above -35 mV.
+
+BLOCK_CHECKS = ("blocked_1000pA", "blocked_high_k")
+BLOCK_HIGH_K_MM = 7.0
+
+
+def block_checks(profiles, high_k_pA, *, dt: float = 0.025, settle_ms: float = 500.0,
+                 step_ms: float = 600.0) -> list[dict]:
+    """For each profile: blocked at 1000 pA (normal [K+]o), and at ``high_k_pA`` with [K+]o held at
+    ``BLOCK_HIGH_K_MM``. Every (cell, check) pair is its own cell; [K+]o is clamped per patch."""
+    profs = [p for p in profiles for _ in range(2)]
+    n = len(profs)
+    patch = np.tile([0, 1], len(profiles))
+    pop = cm.Population(profs, patch=patch, n_patches=2, ecs_volume_pl=np.array([1e12, 1e12]),
+                        rng=np.random.default_rng(0))
+    k_clamp = np.array([3.5, BLOCK_HIGH_K_MM])
+    pop.k_o[:] = k_clamp
+    zero = np.zeros(n)
+    for _ in range(int(settle_ms / dt)):
+        pop.step(dt, zero, zero)
+        pop.k_o[:] = k_clamp
+    amps = np.ravel([[1000.0, a] for a in high_k_pA])
+    i_dens = amps * 1e-6 / pop.area
+    late = np.zeros(n)
+    v_late = np.zeros(n)
+    n_late = 0
+    for k in range(int(step_ms / dt)):
+        s = pop.step(dt, i_dens, zero)
+        pop.k_o[:] = k_clamp
+        if k * dt >= step_ms - 200.0:
+            late += s
+            v_late += pop.v
+            n_late += 1
+    rate = late / 0.2
+    blocked = (rate < 2.0) & (v_late / max(n_late, 1) > -35.0)
+    return [{"blocked_1000pA": bool(blocked[2 * i]), "blocked_high_k": bool(blocked[2 * i + 1]),
+             "late_rate_1000pA_Hz": float(rate[2 * i]), "late_rate_high_k_Hz": float(rate[2 * i + 1])}
+            for i in range(len(profiles))]
+
+
+def evaluate_no_block(families, xs, high_k_pA) -> list[dict]:
+    """``evaluate`` plus the block checks; ``high_k_pA`` maps family -> current for the K+ check."""
+    feats = evaluate(families, xs)
+    checks = block_checks([make_profile(f, x) for f, x in zip(families, xs)], [high_k_pA[f] for f in families])
+    return [{**f, **c} for f, c in zip(feats, checks)]
+
+
+def high_k_currents(fit_tgt, factor: float = 1.5) -> dict:
+    """Current for the raised-K+ check: ``factor`` x each family's target rheobase."""
+    t = fit_tgt[fit_tgt.feature == "rheobase_pA"].set_index("family")["median"]
+    return {f: float(factor * v) for f, v in t.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -360,6 +423,8 @@ class FitSpec:
 
 SINGLE = FitSpec(FIT_EXTRA, X_LOW, X_HIGH, EXTRA_SCALE, np.r_[0.4, 0.4, 4.0, 4.0],
                  np.r_[0.05, 0.05, 0.5, 0.5], np.r_[0.8, 0.8, 6.0, 6.0], evaluate)
+SINGLE_NO_BLOCK = FitSpec(FIT_EXTRA, X_LOW, X_HIGH, EXTRA_SCALE, np.r_[0.4, 0.4, 4.0, 4.0],
+                          np.r_[0.05, 0.05, 0.5, 0.5], np.r_[0.8, 0.8, 6.0, 6.0], evaluate_no_block)
 COMPARTMENTS = FitSpec(MC_EXTRA, MC_X_LOW, MC_X_HIGH, MC_EXTRA_SCALE, np.r_[0.4, 4.0, 4.0, 0.5, 0.5],
                        np.r_[0.05, 0.5, 0.5, 0.05, 0.05], np.r_[0.8, 6.0, 6.0, 1.0, 1.0], evaluate_compartments)
 

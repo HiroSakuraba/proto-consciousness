@@ -35,3 +35,14 @@ def test_configure_switches_cells_and_restores_the_base_tissue_exactly():
     np.testing.assert_array_equal(base.expr, again.expr)
     np.testing.assert_array_equal(base.w_ampa, again.w_ampa)
     assert set(again.type_name[again.is_exc]) == {"neuron_E"}
+
+
+def test_block_checks_catch_the_refit_it_cell_but_pass_the_base_neuron():
+    base, it = ca.block_checks([cm.NEURON_E, ac.IT], [150.0, 305.0])
+    assert not base["blocked_1000pA"] and not base["blocked_high_k"]
+    assert it["blocked_1000pA"] and it["blocked_high_k"]
+    feat = {k: 0.0 for k in ca.FIT_FEATURES}
+    scales = {k: (0.0, 1.0) for k in ca.FIT_FEATURES}
+    x = np.zeros(len(ca.FIT_PARTS) + len(ca.FIT_EXTRA))
+    prior = np.zeros(len(ca.FIT_PARTS))
+    assert ca.fit_loss({**feat, **it}, scales, x, prior) == ca.fit_loss(feat, scales, x, prior) + 2 * ca.BLOCK_PENALTY
