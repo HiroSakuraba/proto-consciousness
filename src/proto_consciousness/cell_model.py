@@ -519,47 +519,49 @@ def ephys_batch(cells: list[tuple[Profile, np.ndarray | None]], *, dt: float = 0
         trace[k] = pop.v
         for j in np.flatnonzero(s):
             spikes[j].append(k * dt)
-    out = []
+    return [measure_steps(prof.name, trace[:, c * n_s:(c + 1) * n_s], rest[c * n_s:(c + 1) * n_s],
+                          spikes[c * n_s:(c + 1) * n_s], dt, step_ms) for c, (prof, _) in enumerate(cells)]
+
+
+def measure_steps(name: str, tr: np.ndarray, rs: np.ndarray, sp: list, dt: float, step_ms: float) -> dict:
+    """Features of one cell from its step responses: ``tr`` is (time, step) somatic voltage during the
+    steps of ``STEPS_PA``, ``rs`` the voltage before the step, ``sp`` the spike times per step (ms)."""
     j20, j100, jp, j0 = (int(np.where(STEPS_PA == x)[0][0]) for x in (-20, -100, 100, 0))
     last = int(100 / dt)
-    for c, (prof, _) in enumerate(cells):
-        o = c * n_s
-        tr, rs, sp = trace[:, o:o + n_s], rest[o:o + n_s], spikes[o:o + n_s]
-        # every response is measured against the same cell given 0 pA at the same moment, so slow
-        # ion and ATP drift cancels (this matters for low-resistance cells such as astrocytes)
-        ref = tr[:, j0]
-        dv = (tr[-last:, j20] - ref[-last:]).mean()
-        rin = dv / -20.0 * 1e3
-        tau = float(np.argmax(tr[:, j20] - ref <= 0.632 * dv) * dt) if dv < -0.05 else 0.0
-        v100 = tr[:, j100] - ref
-        sag = float((v100.min() - v100[-last:].mean()) / v100.min()) if v100.min() < -1 else 0.0
-        counts = np.array([len(x) for x in sp])
-        fired = np.flatnonzero((counts > 0) & (STEPS_PA > 0))
-        rheo = float(STEPS_PA[fired[0]]) if len(fired) else float("nan")
-        feat = {"type": prof.name, "rest_mV": float(rs[j20]), "input_resistance_MOhm": float(rin),
-                "tau_ms": tau, "sag_ratio": sag, "rheobase_pA": rheo,
-                "max_rate_Hz": float(counts.max() * 1000.0 / step_ms), "spiking": bool(len(fired)),
-                "fi_slope_Hz_per_pA": float("nan"), "ap_threshold_mV": float("nan"), "ap_peak_mV": float("nan"),
-                "ap_halfwidth_ms": float("nan"), "ahp_mV": float("nan"), "adaptation_index": float("nan"),
-                "rectification": float((tr[-last:, jp] - ref[-last:]).mean() / 100.0
-                                       / ((tr[-last:, j100] - ref[-last:]).mean() / -100.0))}
-        if len(fired):
-            j = fired[0]
-            k0 = int(sp[j][0] / dt)
-            seg = tr[max(0, k0 - int(5 / dt)): k0 + int(10 / dt), j].astype(float)
-            thr = float(seg[int(np.argmax(np.diff(seg) / dt > 20.0))])
-            peak = float(seg.max())
-            above = np.flatnonzero(seg >= thr + 0.5 * (peak - thr))
-            jm = int(np.argmax(counts))
-            isi = np.diff(sp[jm])
-            k2 = min(len(STEPS_PA) - 1, int(np.searchsorted(STEPS_PA, rheo + 100)))
-            feat.update({"ap_threshold_mV": thr, "ap_peak_mV": peak,
-                         "ap_halfwidth_ms": float((above[-1] - above[0] + 1) * dt) if len(above) else float("nan"),
-                         "ahp_mV": float(seg[int(np.argmax(seg)):].min() - thr),
-                         "adaptation_index": float(np.mean(np.diff(isi) / (isi[1:] + isi[:-1]))) if len(isi) > 2 else 0.0,
-                         "fi_slope_Hz_per_pA": float((counts[k2] - counts[j]) * 1000.0 / step_ms / max(STEPS_PA[k2] - rheo, 1))})
-        out.append(feat)
-    return out
+    # every response is measured against the same cell given 0 pA at the same moment, so slow
+    # ion and ATP drift cancels (this matters for low-resistance cells such as astrocytes)
+    ref = tr[:, j0]
+    dv = (tr[-last:, j20] - ref[-last:]).mean()
+    rin = dv / -20.0 * 1e3
+    tau = float(np.argmax(tr[:, j20] - ref <= 0.632 * dv) * dt) if dv < -0.05 else 0.0
+    v100 = tr[:, j100] - ref
+    sag = float((v100.min() - v100[-last:].mean()) / v100.min()) if v100.min() < -1 else 0.0
+    counts = np.array([len(x) for x in sp])
+    fired = np.flatnonzero((counts > 0) & (STEPS_PA > 0))
+    rheo = float(STEPS_PA[fired[0]]) if len(fired) else float("nan")
+    feat = {"type": name, "rest_mV": float(rs[j20]), "input_resistance_MOhm": float(rin),
+            "tau_ms": tau, "sag_ratio": sag, "rheobase_pA": rheo,
+            "max_rate_Hz": float(counts.max() * 1000.0 / step_ms), "spiking": bool(len(fired)),
+            "fi_slope_Hz_per_pA": float("nan"), "ap_threshold_mV": float("nan"), "ap_peak_mV": float("nan"),
+            "ap_halfwidth_ms": float("nan"), "ahp_mV": float("nan"), "adaptation_index": float("nan"),
+            "rectification": float((tr[-last:, jp] - ref[-last:]).mean() / 100.0
+                                   / ((tr[-last:, j100] - ref[-last:]).mean() / -100.0))}
+    if len(fired):
+        j = fired[0]
+        k0 = int(sp[j][0] / dt)
+        seg = tr[max(0, k0 - int(5 / dt)): k0 + int(10 / dt), j].astype(float)
+        thr = float(seg[int(np.argmax(np.diff(seg) / dt > 20.0))])
+        peak = float(seg.max())
+        above = np.flatnonzero(seg >= thr + 0.5 * (peak - thr))
+        jm = int(np.argmax(counts))
+        isi = np.diff(sp[jm])
+        k2 = min(len(STEPS_PA) - 1, int(np.searchsorted(STEPS_PA, rheo + 100)))
+        feat.update({"ap_threshold_mV": thr, "ap_peak_mV": peak,
+                     "ap_halfwidth_ms": float((above[-1] - above[0] + 1) * dt) if len(above) else float("nan"),
+                     "ahp_mV": float(seg[int(np.argmax(seg)):].min() - thr),
+                     "adaptation_index": float(np.mean(np.diff(isi) / (isi[1:] + isi[:-1]))) if len(isi) > 2 else 0.0,
+                     "fi_slope_Hz_per_pA": float((counts[k2] - counts[j]) * 1000.0 / step_ms / max(STEPS_PA[k2] - rheo, 1))})
+    return feat
 
 
 def ephys_features(profile: Profile) -> dict:
