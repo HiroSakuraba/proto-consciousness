@@ -11,7 +11,8 @@ requires-python = ">=3.11"
 dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pandas>=2.0"]
+atlas = ["pandas>=2.0"]  # cell_atlas reference tables and stage 2 fits
 geometry = ["ripser>=0.6"]  # persistent homology in drift_geometry_study (skipped if absent)
 
 [project.scripts]
