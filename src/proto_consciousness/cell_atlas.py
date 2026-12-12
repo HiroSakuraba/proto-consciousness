@@ -284,31 +284,99 @@ def z_scores(feat: dict, scales: dict) -> dict:
     return z
 
 
-def fit_loss(feat: dict, scales: dict, x, prior: np.ndarray, prior_weight: float = 0.5) -> float:
+def fit_loss(feat: dict, scales: dict, x, prior: np.ndarray, prior_weight: float = 0.5,
+             extra_scale: np.ndarray = EXTRA_SCALE) -> float:
     x = np.asarray(x, float)
     n = len(FIT_PARTS)
-    pr = prior_weight * float(np.sum((x[:n] - prior) ** 2)) + 0.1 * float(np.sum((x[n:] / EXTRA_SCALE) ** 2))
+    pr = prior_weight * float(np.sum((x[:n] - prior) ** 2)) + 0.1 * float(np.sum((x[n:] / extra_scale) ** 2))
     return sum(v * v for v in z_scores(feat, scales).values()) + pr
 
 
-def evaluate(families, xs) -> list[dict]:
+def evaluate(families, xs, ctx=None) -> list[dict]:
     """Step protocol for many candidates in one population; Scala-feature dicts in order."""
     profs = [make_profile(f, x) for f, x in zip(families, xs)]
     return [to_scala(f) for f in cm.ephys_batch([(p, None) for p in profs], step_ms=STEP_MS, settle_ms=SETTLE_MS)]
 
 
+# ---------------------------------------------------------------------------
+# Stage 1: the same fit on four-compartment cells (soma, AIS, two dendrites)
+# ---------------------------------------------------------------------------
+
+MORPH_FEATURES = ("soma radius", "dendrite total length", '"apical" total length',
+                  "dendrite mean neurite radius", "stems", "dendrite max path distance to soma",
+                  "mean initial segment radius")
+MC_EXTRA = ("kin", "vt", "vt_k", "coupling", "ais_nav")
+MC_X_LOW = np.r_[[-4.0] * len(FIT_PARTS), -1.5, -15.0, -15.0, -3.0, -3.0]
+MC_X_HIGH = -MC_X_LOW
+MC_EXTRA_SCALE = np.r_[1.0, 8.0, 8.0, 1.5, 1.5]   # log2, mV, mV, log2, log2
+
+
+def morphology_targets(paths: AtlasPaths, families=tuple(FAMILY_BASE)) -> dict:
+    """Median Scala morphology features per family (traced cells only), as plain dicts."""
+    pd = _pd()
+    m = pd.read_csv(paths.data / "m1_patchseq_morph_features.csv").rename(columns={"cell id": "Cell"})
+    meta = pd.read_csv(paths.data / "m1_patchseq_meta_data.csv", sep="\t")
+    m = m.merge(meta[["Cell", "RNA family"]], on="Cell")
+    med = m.groupby("RNA family")[list(MORPH_FEATURES)].median()
+    n = m.groupby("RNA family").size()
+    return {f: {**{k: float(med.loc[f, k]) for k in MORPH_FEATURES}, "n_traced": int(n.loc[f])} for f in families}
+
+
+def make_cell(family: str, x, morph_features: dict):
+    """(profile, morphology, AIS Nav factor) of a four-compartment candidate. The channel levels
+    follow ``make_profile``; the extras are kinetics (log2), V_T and Kdr offset (mV), dendritic
+    coupling (log2 factor on the geometric value) and AIS Nav density (log2 factor on 10x soma)."""
+    from . import compartments as cp
+    b = base_profile(family)
+    n = len(FIT_PARTS)
+    expr = dict(b.expr)
+    for i, p in enumerate(FIT_PARTS):
+        start = b.expr.get(p, 0.0)
+        expr[p] = (start if start > 0 else ABSENT_START) * 2.0 ** float(x[i])
+    vt = b.vt + float(x[n + 1])
+    prof = replace(b, name=family, expr=expr, kin=b.kin * 2.0 ** float(x[n]), vt=vt, vt_k=vt + float(x[n + 2]))
+    morph = cp.morphology_from_features(morph_features[family], pyramidal=FAMILY_BASE[family] == "E",
+                                        coupling=2.0 ** float(x[n + 3]))
+    return prof, morph, 2.0 ** float(x[n + 4])
+
+
+def evaluate_compartments(families, xs, morph_features) -> list[dict]:
+    from . import compartments as cp
+    cells = [make_cell(f, x, morph_features) for f, x in zip(families, xs)]
+    return [to_scala(f) for f in cp.ephys_batch(cells, step_ms=STEP_MS, settle_ms=SETTLE_MS)]
+
+
+@dataclass(frozen=True)
+class FitSpec:
+    extras: tuple
+    x_low: np.ndarray
+    x_high: np.ndarray
+    extra_scale: np.ndarray
+    s0: np.ndarray          # starting step of the extras
+    s_lo: np.ndarray
+    s_hi: np.ndarray
+    evaluate: object        # module-level function (families, xs, ctx) -> features
+
+
+SINGLE = FitSpec(FIT_EXTRA, X_LOW, X_HIGH, EXTRA_SCALE, np.r_[0.4, 0.4, 4.0, 4.0],
+                 np.r_[0.05, 0.05, 0.5, 0.5], np.r_[0.8, 0.8, 6.0, 6.0], evaluate)
+COMPARTMENTS = FitSpec(MC_EXTRA, MC_X_LOW, MC_X_HIGH, MC_EXTRA_SCALE, np.r_[0.4, 4.0, 4.0, 0.5, 0.5],
+                       np.r_[0.05, 0.5, 0.5, 0.05, 0.05], np.r_[0.8, 6.0, 6.0, 1.0, 1.0], evaluate_compartments)
+
+
 def _evaluate_chunk(args):
-    return evaluate(*args)
+    fn, families, xs, ctx = args
+    return fn(families, xs, ctx)
 
 
-def evaluate_parallel(families, xs, processes: int = 1) -> list[dict]:
-    """``evaluate`` split over worker processes (one population per worker)."""
+def evaluate_parallel(families, xs, processes: int = 1, fn=evaluate, ctx=None) -> list[dict]:
+    """``fn`` (``evaluate`` or ``evaluate_compartments``) split over worker processes."""
     if processes <= 1:
-        return evaluate(families, xs)
+        return fn(families, xs, ctx)
     import multiprocessing as mp
     idx = [list(range(k, len(families), processes)) for k in range(processes)]
     idx = [ii for ii in idx if ii]
-    jobs = [([families[i] for i in ii], [xs[i] for i in ii]) for ii in idx]
+    jobs = [(fn, [families[i] for i in ii], [xs[i] for i in ii], ctx) for ii in idx]
     with mp.get_context("fork").Pool(len(jobs)) as pool:
         res = pool.map(_evaluate_chunk, jobs)
     out = [None] * len(families)
@@ -320,22 +388,25 @@ def evaluate_parallel(families, xs, processes: int = 1) -> list[dict]:
 
 def fit_families(fit_tgt, allen, families=tuple(FAMILY_BASE), generations: int = 20, lam: int = 12,
                  mu: int = 4, seed: int = 2026, processes: int = 1, prior_weight: float = 0.5,
-                 log=print) -> dict:
+                 log=print, spec: FitSpec = SINGLE, ctx=None) -> dict:
     """Stage 2: a small evolution strategy per family, all families' candidates simulated together.
 
     Each generation draws ``lam`` candidates around each family's mean (the mean itself is kept
     as one candidate after the first generation), recombines the best ``mu`` with log weights,
     and adapts a per-parameter step from their spread. Returns, per family, the best
-    (loss, x, features, z-scores) found and the loss history."""
+    (loss, x, features, z-scores) found and the loss history.
+
+    ``spec`` picks the model: ``SINGLE`` (stage 2, one compartment) or ``COMPARTMENTS``
+    (stage 1, with ``ctx`` the per-family morphology from ``morphology_targets``)."""
     n = len(FIT_PARTS)
     scales = {f: target_scales(fit_tgt, f) for f in families}
     prior = {f: gene_prior(allen, f) for f in families}
     w = np.log(mu + 0.5) - np.log(np.arange(1, mu + 1))
     w /= w.sum()
-    k = len(FIT_EXTRA)
-    s_lo = np.r_[[0.05] * n, 0.05, 0.05, 0.5, 0.5]
-    s_hi = np.r_[[1.5] * n, 0.8, 0.8, 6.0, 6.0]
-    state = {f: {"m": np.r_[prior[f], np.zeros(k)], "s": np.r_[[0.6] * n, 0.4, 0.4, 4.0, 4.0],
+    k = len(spec.extras)
+    s_lo = np.r_[[0.05] * n, spec.s_lo]
+    s_hi = np.r_[[1.5] * n, spec.s_hi]
+    state = {f: {"m": np.r_[prior[f], np.zeros(k)], "s": np.r_[[0.6] * n, spec.s0],
                  "best": (np.inf, None, None, None), "history": []} for f in families}
     rng = np.random.default_rng(seed)
     for g in range(generations):
@@ -343,13 +414,13 @@ def fit_families(fit_tgt, allen, families=tuple(FAMILY_BASE), generations: int =
         for f in families:
             st = state[f]
             for j in range(lam):
-                x = st["m"].copy() if (j == 0 and g > 0) else np.clip(st["m"] + st["s"] * rng.standard_normal(n + k), X_LOW, X_HIGH)
+                x = st["m"].copy() if (j == 0 and g > 0) else np.clip(st["m"] + st["s"] * rng.standard_normal(n + k), spec.x_low, spec.x_high)
                 fams.append(f)
                 xs.append(x)
-        feats = evaluate_parallel(fams, xs, processes)
+        feats = evaluate_parallel(fams, xs, processes, spec.evaluate, ctx)
         for f in families:
             st = state[f]
-            cand = sorted(((fit_loss(o, scales[f], x, prior[f], prior_weight), i) for i, (ff, x, o) in
+            cand = sorted(((fit_loss(o, scales[f], x, prior[f], prior_weight, spec.extra_scale), i) for i, (ff, x, o) in
                            enumerate(zip(fams, xs, feats)) if ff == f), key=lambda c: c[0])
             if cand[0][0] < st["best"][0]:
                 i = cand[0][1]
