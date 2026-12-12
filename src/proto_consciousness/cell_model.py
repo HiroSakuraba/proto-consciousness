@@ -86,6 +86,10 @@ PARTS: dict[str, tuple[str, float, str, str]] = {
     "bk":     ("Kcnma1 (BK)", 1.0, "mS/cm2", "big-conductance Ca2+- and voltage-activated K+ (fast repolarization)"),
 }
 PART_NAMES = tuple(PARTS)
+# Parts that existed before kv1 and bk were added. Expression jitter for these is drawn from the
+# population's generator exactly as before, so every seeded tissue built before the addition is
+# rebuilt identically; later parts draw their jitter from a separate, seed-derived stream.
+N_LEGACY_PARTS = PART_NAMES.index("kv1")
 
 
 @dataclass(frozen=True)
@@ -156,6 +160,34 @@ def _vtrap(x, y):
     return np.where(small, y * (1.0 - x / y / 2.0), x / np.expm1(np.where(small, 1.0, x) / y))
 
 
+class ExcitatoryDelays:
+    """Delay selected fixed E→E conductances. Short-term release stays at emission."""
+
+    def __init__(self, weights, masks, steps):
+        if len(masks) != len(steps) or not len(steps) or min(steps) < 1:
+            raise ValueError("Match each delay mask to a positive number of integration steps")
+        selected = np.sum(masks, axis=0)
+        if np.any(selected > 1):
+            raise ValueError("A synapse can have only one delay")
+        self.immediate = np.where(selected, 0.0, weights)
+        self.weights = [(delay, np.where(mask, weights, 0.0)) for mask, delay in zip(masks, steps)]
+        self.pending = np.zeros((max(steps) + 1, weights.shape[0]))
+        self.head = 0
+
+    def deliver(self):
+        arrived = self.pending[self.head].copy()
+        self.pending[self.head].fill(0.0)
+        return arrived
+
+    def schedule(self, sources, release):
+        for delay, weights in self.weights:
+            slot = (self.head + delay) % len(self.pending)
+            self.pending[slot] += weights[:, sources] @ release
+
+    def advance(self):
+        self.head = (self.head + 1) % len(self.pending)
+
+
 @dataclass
 class Population:
     profiles: list
@@ -171,7 +203,13 @@ class Population:
         self.type_name = np.array([p.name for p in self.profiles])
         expr = np.array([p.vector() for p in self.profiles])
         if self.jitter > 0:
-            expr = expr * self.rng.lognormal(0.0, self.jitter, expr.shape)
+            fac = np.ones_like(expr)
+            fac[:, :N_LEGACY_PARTS] = self.rng.lognormal(0.0, self.jitter, (n, N_LEGACY_PARTS))
+            if expr.shape[1] > N_LEGACY_PARTS:
+                seq = getattr(self.rng.bit_generator, "seed_seq", None)
+                extra = np.random.default_rng(seq.spawn(1)[0] if seq is not None else 0)
+                fac[:, N_LEGACY_PARTS:] = extra.lognormal(0.0, self.jitter, (n, expr.shape[1] - N_LEGACY_PARTS))
+            expr = expr * fac
         self.expr = expr
         ref = np.array([PARTS[k][1] for k in PART_NAMES])
         g = expr * ref
@@ -227,6 +265,7 @@ class Population:
         self.gj_g = np.zeros(0)                        # nS
         self.refractory = np.zeros(n)
         self.t = 0.0
+        self.excitatory_delays = None
         self.ledger = {"glucose_in": 0.0, "lactate_oxidized": 0.0, "stock_start": None}
 
     # ---- wiring helpers -------------------------------------------------------------
@@ -255,6 +294,8 @@ class Population:
         BCM-like: a synapse onto a cell firing above a threshold rate (about 12 Hz with the
         default ratio) strengthens, below it weakens, in proportion to the presynaptic rate, so
         co-active groups wire together. Updates are additive with hard bounds [0, w_max]."""
+        if learn and self.excitatory_delays is not None:
+            raise ValueError("Install delayed synapses after training")
         v = self.v
         g = self.g
         vt = self.vt
@@ -411,6 +452,11 @@ class Population:
         self.s_ampa *= np.exp(-dt / 3.0)
         self.s_nmda *= np.exp(-dt / 80.0)
         self.s_gaba *= np.exp(-dt / TAU_GABA)
+        delays = self.excitatory_delays
+        if delays is not None:
+            arrived = delays.deliver()
+            self.s_ampa += arrived
+            self.s_nmda += arrived
         self.stp_u = STP_U + (self.stp_u - STP_U) * np.exp(-dt / STP_TAU_F)
         self.stp_x = 1.0 + (self.stp_x - 1.0) * np.exp(-dt / STP_TAU_D)
         self.tr_pre *= np.exp(-dt / 16.8)
@@ -431,7 +477,12 @@ class Population:
                 pl_e = self.plastic[:, exc]
                 # facilitation/depression applies to recurrent E->E synapses only (Mongillo 2008);
                 # E->I and E->glia synapses release at the resting rate
-                inc = (self.w_ampa[:, exc] * pl_e) @ rel + (self.w_ampa[:, exc] * ~pl_e).sum(axis=1)
+                if delays is None:
+                    weights = self.w_ampa[:, exc]
+                else:
+                    weights = delays.immediate[:, exc]
+                    delays.schedule(exc, rel)
+                inc = (weights * pl_e) @ rel + (weights * ~pl_e).sum(axis=1)
                 self.s_ampa += inc
                 self.s_nmda += inc
                 self.glu_o += np.bincount(self.patch[exc], None, self.n_patches) * 0.4 / self.ecs_volume_pl
@@ -455,6 +506,8 @@ class Population:
                         w_max, self.w_ampa[post, :] + a_plus * w_max * self.tr_pre[None, :] * o2 * pl)
             self.tr_post[idx] += 1.0
             self.tr_post2[idx] += 1.0
+        if delays is not None:
+            delays.advance()
         return spiked
 
     def synaptic_scaling(self, target_hz: float, rate: float = 0.02) -> None:
@@ -465,6 +518,8 @@ class Population:
         - the budget itself scales slowly toward a target firing rate (Turrigiano scaling);
           with ``rate=0`` the budget is fixed, so learning can only move weight between a
           cell's inputs and can never raise its total excitatory drive."""
+        if self.excitatory_delays is not None:
+            raise ValueError("Install delayed synapses after training")
         post = np.flatnonzero(self.is_exc)
         pl = self.plastic[post, :]
         w = np.where(pl, self.w_ampa[post, :], 0.0)

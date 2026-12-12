@@ -151,3 +151,14 @@ def test_post_cue_clamps_erase_spatial_gradients():
     r.run(5.0, lambda t: 0.0, off, record=False, post_step=clamp_both)
     assert np.allclose(pop.k_o, pop.k_o[0])
     assert np.allclose(pop.astro_ca[pop.is_astro], pop.astro_ca[pop.is_astro][0])
+
+
+def test_adding_parts_does_not_change_seeded_tissue_draws():
+    # expression jitter for the original parts is one draw from the tissue's generator, exactly as
+    # before kv1/bk existed, so every seeded tissue (and the rest of its random stream) is unchanged
+    pop = T.build_tissue(40200)
+    rng = np.random.default_rng(40200)
+    n = cm.N_LEGACY_PARTS
+    base = np.array([p.vector() for p in pop.profiles])
+    np.testing.assert_array_equal(pop.expr[:, :n], base[:, :n] * rng.lognormal(0.0, 0.08, (pop.n, n)))
+    np.testing.assert_array_equal(pop.v, np.where(pop.is_neuron, -70.0, -85.0) + rng.normal(0.0, 1.0, pop.n))
