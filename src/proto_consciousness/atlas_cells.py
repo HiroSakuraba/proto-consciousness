@@ -1,10 +1,14 @@
-"""Atlas-matched neurons for the tissue: IT, PV and SST from the stage 2 refit.
+"""Atlas-matched neurons for the tissue: IT, PV and SST.
 
 Each profile is its base cell (``neuron_E`` for IT, ``neuron_I`` for PV and SST) moved by the
-parameters that the single-compartment refit with Kv1, BK and a separate Kdr offset found
-(``docs/experiments/cell-atlas-stage0-2.md``, 25 generations against Scala et al. 2021 at 36 C).
-The vectors are in ``cell_atlas.make_profile`` order: 13 channel levels as log2 factors, then
-log2 area, log2 kinetic rate, Nav offset (mV) and Kdr offset relative to it (mV).
+parameters of a single-compartment fit to Scala et al. 2021 at 36 C (``cell_atlas``), in
+``cell_atlas.make_profile`` order: 13 channel levels as log2 factors, then log2 area, log2
+kinetic rate, Nav offset (mV) and Kdr offset relative to it (mV).
+
+``STAGE2_REFIT_X`` is the Kv1/BK refit reported in docs/experiments/cell-atlas-stage0-2.md. Its
+cells go into depolarization block (IT at 700 pA, or at 250 pA in 6 mM K+), which locks up the
+tissue, so the tissue uses ``NO_BLOCK_X``: the same fit (``SINGLE_NO_BLOCK``, 25 generations) with
+the drive x [K+]o checks of ``cell_atlas.BLOCK_GRID`` added to the loss.
 """
 
 from __future__ import annotations
@@ -29,7 +33,25 @@ STAGE2_REFIT_X = {
             14.79996686483005],
 }
 
-IT = ca.make_profile("IT", STAGE2_REFIT_X["IT"])
-PV = ca.make_profile("Pvalb", STAGE2_REFIT_X["Pvalb"])
-SST = ca.make_profile("Sst", STAGE2_REFIT_X["Sst"])
+NO_BLOCK_X = {
+    "IT": [-1.3966613874637617, -1.5081698704467612, -2.5349927824681426, 0.0582730059590327,
+           -0.37804597929059924, 0.37186564310359826, -2.118934429254464, 0.31473933251068226,
+           -0.5910233567678839, 0.730570917908552, 2.0716993949123044, -0.4422475196557567,
+           -1.4961183228046293, 0.23106997951009015, 1.308363906357672, 6.031863348224727,
+           7.40072916509586],
+    "Pvalb": [0.1008043561279715, -0.8348471282818548, -2.4027318453419824, 1.4982121858638469,
+              0.973743102263608, -0.23917801226026575, 1.122823598827761, -0.8696289809593241,
+              1.6182430587966297, -0.41268420926365734, 3.44751161961412, 0.24555000583594283,
+              -0.184452117418189, -0.7055308392198074, 1.0836538208625284, -9.870765452588738,
+              3.712455975531093],
+    "Sst": [-0.9794419147397723, -1.4031978071053057, -2.935538496917332, -0.21296763018955037,
+            -0.651851860556274, 1.0755773753880429, 0.0837514411496983, -1.123661654438746,
+            1.4709587838052054, 0.5325978553703719, 0.5284660602304192, 0.041963174637465364,
+            -1.2665968790097155, 0.15737464913003502, 0.6614404027725616, -7.773824640218851,
+            7.691841674452751],
+}
+
+IT = ca.make_profile("IT", NO_BLOCK_X["IT"])
+PV = ca.make_profile("Pvalb", NO_BLOCK_X["Pvalb"])
+SST = ca.make_profile("Sst", NO_BLOCK_X["Sst"])
 ATLAS_TYPES = {"IT": IT, "Pvalb": PV, "Sst": SST}
