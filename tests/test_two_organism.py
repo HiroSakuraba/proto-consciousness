@@ -1,0 +1,97 @@
+import numpy as np
+
+from proto_consciousness import cell_model as cm
+from proto_consciousness import latent_probe as lp
+from proto_consciousness import two_organism_study as T
+
+
+def test_base_cells_separate_by_channel_expression_alone():
+    f = {x["type"]: x for x in cm.ephys_batch([(p, None) for p in cm.CELL_TYPES.values()],
+                                              settle_ms=600.0, step_ms=400.0)}
+    assert f["neuron_E"]["spiking"] and f["neuron_I"]["spiking"]
+    assert not f["astrocyte"]["spiking"] and not f["progenitor"]["spiking"]
+    # astrocyte: low input resistance, near E_K, almost linear I-V; progenitor: high input resistance
+    assert f["astrocyte"]["input_resistance_MOhm"] < 30 and f["astrocyte"]["rest_mV"] < -85
+    assert 0.8 < f["astrocyte"]["rectification"] < 1.25
+    assert f["progenitor"]["input_resistance_MOhm"] > 150
+    # the fast-spiking interneuron has narrower spikes than the excitatory neuron
+    assert f["neuron_I"]["ap_halfwidth_ms"] < f["neuron_E"]["ap_halfwidth_ms"]
+
+
+def test_reversal_potentials_follow_tracked_concentrations():
+    pop = cm.Population([cm.ASTROCYTE], patch=np.zeros(1, dtype=int), n_patches=1, ecs_volume_pl=np.array([1e9]))
+    for _ in range(4000):
+        pop.step(0.025, np.zeros(1), np.zeros(1))
+    e_k = cm.RT_F * np.log(pop.k_o[0] / pop.k_i[0])
+    assert abs(pop.v[0] - e_k) < 6.0          # a Kir4.1/K2P cell sits near E_K
+    pop.k_o[:] = 10.0                           # raise extracellular K+: E_K and the cell depolarize
+    for _ in range(4000):
+        pop.step(0.025, np.zeros(1), np.zeros(1))
+    assert pop.v[0] > e_k + 15.0
+
+
+def test_triplet_stdp_depends_on_order_and_rate():
+    def run(rate_hz, post_lag_ms):
+        pop = cm.Population([cm.NEURON_E, cm.NEURON_E], patch=np.zeros(2, dtype=int), n_patches=1,
+                            ecs_volume_pl=np.array([1e9]))
+        pop.plastic[1, 0] = True
+        pop.w_ampa[1, 0] = 0.01
+        period = int(1000.0 / rate_hz / 0.05)
+        lag = int(post_lag_ms / 0.05)
+        for k in range(int(1000 / 0.05)):
+            drive = np.zeros(2)
+            if k % period < 40:
+                drive[0] = 30.0                  # presynaptic pulse
+            if (k - lag) % period < 40:
+                drive[1] = 30.0                  # postsynaptic pulse, shifted by the lag
+            pop.step(0.05, drive, np.zeros(2), learn=True, w_max=0.03, a_plus=0.06, a_minus=0.025)
+        return pop.w_ampa[1, 0]
+    assert run(30.0, 5.0) > 0.01                 # pre before post, high rate: potentiation
+    assert run(30.0, -5.0) < run(30.0, 5.0)      # post before pre: weaker
+    assert run(3.0, -5.0) < 0.01                 # post before pre at a low rate: depression
+
+
+def test_latent_probe_measures_known_dimension():
+    rng = np.random.default_rng(0)
+    z = rng.normal(size=(400, 2))
+    x = z @ rng.normal(size=(2, 30)) + 0.001 * rng.normal(size=(400, 30))
+    pr = lp.probe(x)
+    assert pr["dim90"] <= 3 and 1.5 < pr["twonn"] < 2.6
+    labels = (z[:, 0] > 0).astype(int)
+    assert lp.decode(lp.standardize(x), labels)["accuracy"] > 0.8
+    m = rng.normal(size=(6, 10))
+    assert lp.rsa_stability([m, m * 2.0 + 1.0]) > 0.99
+
+
+def test_tissue_runs_and_beta_recruits_interneurons():
+    pop = T.build_tissue(0)
+    r = T.Runner(pop, 0)
+
+    def count(beta_on, ms):
+        n = np.zeros(pop.n)
+        for _ in range(int(ms / T.DT)):
+            b = r.beta_drive(np.full(pop.n_patches, beta_on))
+            n += pop.step(T.DT, np.where(pop.is_neuron, T.I_BG, 0.0), b)
+        return n[pop.is_inh].mean()
+
+    count(False, 150.0)
+    assert count(True, 300.0) > count(False, 300.0)
+    assert 2.0 < pop.k_o.mean() < 8.0 and np.all(pop.atp > 1.0)
+
+
+def test_astrocyte_endfeet_dispose_of_absorbed_potassium():
+    pop = cm.Population([cm.ASTROCYTE], patch=np.zeros(1, dtype=int), n_patches=1, ecs_volume_pl=np.array([1e9]))
+    pop.k_i[:] = 145.0                          # after soaking up K+ from the extracellular space
+    for _ in range(40000):                      # 2 s
+        pop.step(0.05, np.zeros(1), np.zeros(1))
+    assert abs(pop.k_i[0] - cm.K_I_REST) < 3.0
+
+
+def test_paired_memory_removes_column_bias():
+    trials = []
+    for cue in range(T.COLS):
+        rates = [10.0 + c for c in range(T.COLS)]   # column c is always c Hz more excitable
+        rates[cue] += 4.0                            # remembered column gets +4 Hz
+        trials.append({"arm": "no_beta", "cue": cue, "distractor": (cue + 2) % T.COLS, "probe_rates": rates})
+    pm = T.paired_memory([{"trials": trials}])
+    assert abs(pm["no_beta"]["cued_Hz"]["mean"] - 4.0) < 1e-9
