@@ -1,7 +1,7 @@
 """Two model organisms on one cell model: neurons and non-neurons in one tissue.
 
 Tissue: a 4 x 2 sheet of patches (columns wrap into a ring). Each patch holds 16 glutamatergic
-and 4 GABAergic base neurons, three astrocytes and one progenitor (OPC-like), all built from
+and 8 GABAergic base neurons, three astrocytes and one progenitor (OPC-like), all built from
 ``cell_model`` profiles, sharing that patch's extracellular K+, glutamate and lactate. Astrocytes
 form a Cx43 syncytium within and between patches; progenitors receive AMPA synapses from local
 excitatory neurons.
@@ -40,30 +40,31 @@ from . import cell_model as cm
 from . import latent_probe as lp
 
 COLS, ROWS = 4, 2
-N_E, N_I, N_A = 16, 4, 3   # per patch: excitatory, inhibitory neurons, astrocytes (one progenitor)
+N_E, N_I, N_A = 16, 8, 3   # per patch: excitatory, inhibitory neurons, astrocytes (one progenitor)
 DT = 0.05                     # ms
 BIN = 25.0                    # ms, recording bin
 CALIBRATION_SEEDS = [0, 1, 2, 3]
 EVAL_SEEDS = [30000 + i for i in range(6)]
 
 # synaptic weights: conductance density increment per presynaptic spike (mS/cm2)
-W_EE, W_EE_FAR, W_EI, W_IE, W_II, W_EP = 0.0203, 0.00386, 0.0168, 0.0535, 0.006, 0.01
+W_EE, W_EE_FAR, W_EI, W_IE, W_II, W_EP = 0.0203, 0.00386, 0.025, 0.035, 0.006, 0.01
 W_MAX = 0.035
 A_PLUS, A_MINUS = 0.06, 0.025      # triplet STDP (relative to W_MAX); LTD/LTP crossover near 8-10 Hz
 TARGET_HZ, SCALE_RATE = 2.5, 0.0   # 0: fixed synaptic budget per cell (pure heterosynaptic competition)
-P_EE, P_EE_FAR, P_EI, P_IE, P_II, P_EP = 0.4, 0.08, 0.5, 0.6, 0.4, 0.5
+P_EE, P_EE_FAR, P_EI, P_IE, P_II, P_EP = 0.4, 0.08, 0.7, 0.8, 0.4, 0.5
 
 I_BG, I_NOISE, I_CUE, I_PROBE = 0.189, 0.9, 2.11, 0.78   # uA/cm2 (working-memory regime found on calibration seeds 0-3)
 T_REST = 750.0                                       # ms of rest between training items
 I_TRAIN = 1.5                                        # uA/cm2, item drive while assemblies learn
-BETA_AMP, BETA_HZ, BETA_BURST_RATE, BETA_CYCLES = 8.0, 20.0, 30.0, 3
+BETA_AMP, BETA_HZ, BETA_BURST_RATE, BETA_CYCLES = 9.0, 20.0, 30.0, 3
 
 T_CUE = (200.0, 450.0)
 T_DISTRACT = (750.0, 900.0)
 T_PROBE = (1350.0, 1500.0)
 T_END = 1550.0
 
-ARMS = ("no_beta", "global_beta", "spatial_beta", "spatial_beta_kir41_ko", "spatial_beta_cx43_ko")
+ARMS = ("no_beta", "global_beta", "spatial_beta", "spatial_beta_kir41_ko", "spatial_beta_cx43_ko",
+        "spatial_beta_ko_clamp", "spatial_beta_astro_ca_clamp")
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +170,8 @@ class Runner:
         return np.where(pop.is_inh, BETA_AMP * env[pop.patch], 0.0)
 
     def run(self, duration: float, stim: callable, beta_on: callable, *, learn: bool = False,
-            scale: bool | None = None, record: bool = True, scale_every: float = 100.0) -> dict:
+            scale: bool | None = None, record: bool = True, scale_every: float = 100.0,
+            post_step: callable | None = None) -> dict:
         """Advance the tissue. ``learn`` gates STDP (a third factor: plasticity is on only while a
         stimulus is attended); ``scale`` runs homeostatic synaptic scaling (defaults to ``learn``)."""
         scale = learn if scale is None else scale
@@ -191,6 +193,8 @@ class Runner:
             i_ext = np.where(pop.is_neuron, I_BG + self.noise, 0.0) + stim(t)
             b = self.beta_drive(beta_on(t))
             s = pop.step(DT, i_ext, b, learn=learn, w_max=W_MAX, a_plus=A_PLUS, a_minus=A_MINUS)
+            if post_step is not None:
+                post_step(pop, t)
             if record:
                 counts += s[e_idx]
                 col_spk += np.bincount(pop.column[s & pop.is_exc], minlength=COLS)
@@ -289,7 +293,17 @@ def wm_trial(trained: cm.Population, seed: int, arm: str, cue: int, distractor: 
             return s_probe
         return 0.0
 
-    rec = r.run(T_END, stim, beta_schedule(arm, cue, pop))
+    post_step = None
+    if arm.endswith("ko_clamp"):
+        def post_step(p, t):
+            if t - p.t0 >= T_CUE[1]:
+                p.k_o[:] = p.k_o.mean()
+    elif arm.endswith("astro_ca_clamp"):
+        def post_step(p, t):
+            if t - p.t0 >= T_CUE[1]:
+                p.astro_ca[p.is_astro] = p.astro_ca[p.is_astro].mean()
+
+    rec = r.run(T_END, stim, beta_schedule(arm, cue, pop), post_step=post_step)
     e_col = pop.column[pop.is_exc]
     b0, b1 = int(T_PROBE[0] / BIN), int((T_PROBE[1] + 50) / BIN)
     probe_rates = np.array([rec["rates"][b0:b1, e_col == c].mean() for c in range(COLS)])
@@ -297,19 +311,36 @@ def wm_trial(trained: cm.Population, seed: int, arm: str, cue: int, distractor: 
     dis_rate = float(rec["rates"][d0:d1, e_col == distractor].mean())
     decoded = int(np.argmax(probe_rates))
     others = [c for c in range(COLS) if c != cue]
+    neutral_cols = [c for c in others if c != distractor]
+    neutral_rate = float(np.mean([probe_rates[c] for c in neutral_cols]))
+    wt_mem_hz = float(probe_rates[cue] - neutral_rate)
+    wt_sel = float(wt_mem_hz / max(probe_rates[cue] + neutral_rate, 1e-9))
     tot = probe_rates.sum()
-    # gamma: E spike counts per column at 1 ms, delay period, relative 30-80 Hz power
-    lfp = rec["lfp"][int(T_CUE[1]):int(T_PROBE[0])].sum(axis=1)
-    x = lfp - lfp.mean()
-    f = np.fft.rfftfreq(len(x), 1e-3)
-    psd = np.abs(np.fft.rfft(x)) ** 2
-    gamma = float(psd[(f >= 30) & (f <= 80)].sum() / max(psd[(f >= 4) & (f <= 200)].sum(), 1e-12))
+    # gamma: relative 30-80 Hz power in delay (summed LFP) and active cue/probe (cued column)
+    def _gamma_spec(sig):
+        x = sig - sig.mean()
+        if x.std() < 1e-12:
+            return 0.0, float("nan")
+        f = np.fft.rfftfreq(len(x), 1e-3)
+        psd = np.abs(np.fft.rfft(x)) ** 2
+        frac = float(psd[(f >= 30) & (f <= 80)].sum() / max(psd[(f >= 4) & (f <= 200)].sum(), 1e-12))
+        band = (f >= 20) & (f <= 120)
+        pk = float(f[band][np.argmax(psd[band])]) if band.any() else float("nan")
+        return frac, pk
+
+    gamma, _ = _gamma_spec(rec["lfp"][int(T_CUE[1]):int(T_PROBE[0])].sum(axis=1))
+    cue_gamma, cue_peak = _gamma_spec(rec["lfp"][int(T_CUE[0]):int(T_CUE[1]), cue])
+    probe_gamma, _ = _gamma_spec(rec["lfp"][int(T_PROBE[0]):int(T_PROBE[1]), cue])
     return {"seed": seed, "arm": arm, "cue": cue, "distractor": distractor, "decoded": decoded,
             "correct": decoded == cue, "probe_rates": probe_rates.tolist(),
             "memory_index": float((probe_rates[cue] - probe_rates[others].mean()) / max(tot, 1e-9)),
+            "neutral_probe_Hz": neutral_rate, "within_trial_memory_Hz": wt_mem_hz,
+            "within_trial_selectivity": wt_sel,
             "distractor_index": float((probe_rates[distractor] - np.mean([probe_rates[c] for c in others if c != distractor]))
                                       / max(tot, 1e-9)),
             "distractor_evoked_Hz": dis_rate, "delay_gamma_fraction": gamma,
+            "cue_gamma_fraction": cue_gamma, "cue_gamma_peak_Hz": cue_peak,
+            "probe_gamma_fraction": probe_gamma,
             "mean_k_o": float(rec["glia"][:, COLS * ROWS:2 * COLS * ROWS].mean()),
             "max_k_o": float(rec["glia"][:, COLS * ROWS:2 * COLS * ROWS].max()),
             "astro_v": float(rec["glia"][:, :COLS * ROWS].mean()),
@@ -455,8 +486,11 @@ def summarize(seed_results: list[dict]) -> dict:
     out = {"train": {k: float(np.mean([s["train"][k] for s in seed_results])) for k in seed_results[0]["train"]}}
     arms = {}
     for arm in ARMS:
-        per_seed = {k: [] for k in ("correct", "memory_index", "distractor_index", "distractor_evoked_Hz",
-                                     "delay_gamma_fraction", "mean_k_o", "max_k_o", "astro_v")}
+        per_seed = {k: [] for k in ("correct", "memory_index", "neutral_probe_Hz",
+                                     "within_trial_memory_Hz", "within_trial_selectivity",
+                                     "distractor_index", "distractor_evoked_Hz",
+                                     "delay_gamma_fraction", "cue_gamma_fraction", "cue_gamma_peak_Hz",
+                                     "probe_gamma_fraction", "mean_k_o", "max_k_o", "astro_v")}
         for s in seed_results:
             tr = [t for t in s["trials"] if t["arm"] == arm]
             for k in per_seed:
@@ -465,8 +499,10 @@ def summarize(seed_results: list[dict]) -> dict:
     out["arms"] = arms
     paired = {}
     for a, b in (("spatial_beta", "no_beta"), ("spatial_beta", "global_beta"), ("global_beta", "no_beta"),
-                 ("spatial_beta_kir41_ko", "spatial_beta"), ("spatial_beta_cx43_ko", "spatial_beta")):
-        for k in ("correct", "memory_index", "distractor_index", "max_k_o"):
+                 ("spatial_beta_kir41_ko", "spatial_beta"), ("spatial_beta_cx43_ko", "spatial_beta"),
+                 ("spatial_beta_ko_clamp", "spatial_beta"), ("spatial_beta_astro_ca_clamp", "spatial_beta")):
+        for k in ("correct", "memory_index", "within_trial_memory_Hz", "within_trial_selectivity",
+                  "neutral_probe_Hz", "distractor_index", "max_k_o"):
             d = []
             for s in seed_results:
                 ta = [t[k] for t in s["trials"] if t["arm"] == a]
