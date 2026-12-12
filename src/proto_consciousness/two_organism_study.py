@@ -63,6 +63,40 @@ T_DISTRACT = (750.0, 900.0)
 T_PROBE = (1350.0, 1500.0)
 T_END = 1550.0
 
+# Which neurons the tissue is built from. "base" is the original neuron_E / neuron_I pair; "atlas"
+# uses the atlas-matched IT, PV and SST cells (PV and SST alternate within each patch's
+# interneurons). ``configure`` switches the set and applies that set's tuned parameters.
+E_PROFILE = cm.NEURON_E
+I_PROFILES = (cm.NEURON_I,)
+TUNABLE = ("W_EE", "W_EE_FAR", "W_EI", "W_IE", "I_BG", "I_CUE", "I_PROBE", "I_TRAIN", "BETA_AMP")
+BASE_PARAMS = {k: globals()[k] for k in TUNABLE}
+# atlas-cell working-memory regime, found on calibration seeds 0-3 (tools/atlas_wm_search.py)
+ATLAS_PARAMS: dict = {}
+CELL_SET = "base"
+
+
+def configure(cells: str = "base", **overrides) -> None:
+    """Build the tissue from ``cells`` ("base" or "atlas") with that set's parameters, plus any
+    ``overrides`` (names from ``TUNABLE``). Call it in every worker process."""
+    global E_PROFILE, I_PROFILES, CELL_SET
+    g = globals()
+    if cells == "base":
+        E_PROFILE, I_PROFILES, params = cm.NEURON_E, (cm.NEURON_I,), dict(BASE_PARAMS)
+    elif cells == "atlas":
+        from . import atlas_cells as ac
+        E_PROFILE, I_PROFILES = ac.IT, (ac.PV, ac.SST)
+        params = {**BASE_PARAMS, **ATLAS_PARAMS}
+    else:
+        raise ValueError(cells)
+    bad = set(overrides) - set(TUNABLE)
+    if bad:
+        raise ValueError(f"not tunable: {sorted(bad)}")
+    params.update(overrides)
+    for k, v in params.items():
+        g[k] = v
+    CELL_SET = cells
+
+
 ARMS = ("no_beta", "global_beta", "spatial_beta", "spatial_beta_kir41_ko", "spatial_beta_cx43_ko",
         "spatial_beta_ko_clamp", "spatial_beta_astro_ca_clamp")
 
@@ -74,10 +108,10 @@ ARMS = ("no_beta", "global_beta", "spatial_beta", "spatial_beta_kir41_ko", "spat
 def build_tissue(seed: int, *, astro_profile: cm.Profile = cm.ASTROCYTE) -> cm.Population:
     rng = np.random.default_rng(seed)
     n_patch = COLS * ROWS
-    e_prof, i_prof = cm.NEURON_E, cm.NEURON_I
+    i_profs = [I_PROFILES[k % len(I_PROFILES)] for k in range(N_I)]
     profiles, patch = [], []
     for p in range(n_patch):
-        profiles += [e_prof] * N_E + [i_prof] * N_I + [astro_profile] * N_A + [cm.PROGENITOR]
+        profiles += [E_PROFILE] * N_E + i_profs + [astro_profile] * N_A + [cm.PROGENITOR]
         patch += [p] * (N_E + N_I + N_A + 1)
     patch = np.array(patch)
     # columns wrap into a ring, so no column sits at an edge with fewer neighbours
@@ -555,16 +589,18 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--trials-per-cue", type=int, default=2)
     ap.add_argument("--out", default="docs/experiments/two-organism-results.json.gz")
+    ap.add_argument("--cells", default="base", choices=("base", "atlas"))
     a = ap.parse_args()
+    configure(a.cells)
     seeds = EVAL_SEEDS if a.seeds == "eval" else (CALIBRATION_SEEDS if a.seeds == "cal" else [int(x) for x in a.seeds.split(",")])
     t0 = time.perf_counter()
-    with ProcessPoolExecutor(a.workers) as pool:
+    with ProcessPoolExecutor(a.workers, initializer=configure, initargs=(a.cells,)) as pool:
         ident = pool.submit(cell_identity)
         spaces = [pool.submit(cell_type_space, s) for s in seeds]
         results = list(pool.map(run_seed, seeds, [a.trials_per_cue] * len(seeds)))
         ident = ident.result()
         spaces = [f.result() for f in spaces]
-    out = {"study": "two_organism", "seeds": seeds, "elapsed_s": time.perf_counter() - t0,
+    out = {"study": "two_organism", "cells": a.cells, "params": {k: globals()[k] for k in TUNABLE}, "seeds": seeds, "elapsed_s": time.perf_counter() - t0,
            "cell_identity": ident, "summary": summarize(results),
            "latent": latent_analysis(results, spaces),
            "per_seed": [_strip(r) for r in results],
