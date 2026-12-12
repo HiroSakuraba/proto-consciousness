@@ -1,0 +1,357 @@
+"""Matching the cell model to the mouse motor-cortex atlas (stages 0 and 2 of the atlas plan).
+
+Stage 0 (reference): for every part of ``cell_model`` (and the parts the model still lacks)
+list its genes, and read three things from the public data:
+
+* expression of those genes per Patch-seq family (Scala et al. 2021, mouse MOp, exon CPM);
+* expression per subclass in the Allen whole-cortex 10x taxonomy (trimmed means of
+  log2(CPM + 1), converted back to CPM before a part's genes are summed), which also covers
+  the non-neuronal types (astrocyte, oligodendrocyte, OPC, microglia);
+* electrophysiology per Patch-seq family: median and quartiles of the Scala features.
+
+Our kinetics are close to 36 °C. Scala recorded most cells at room temperature and a smaller
+set (185 cells) at physiological temperature. ``fit_targets`` uses the physiological set where
+a family has at least ``min_n`` cells there; otherwise it shifts the room-temperature numbers by
+the median room -> physiological change of the families that have both (additive for voltages,
+multiplicative for the rest).
+
+Stage 2 (fit): each family's cell is its base cell (``NEURON_E`` for IT/ET, ``NEURON_I`` for the
+interneurons) with every channel level scaled by 2**x, plus membrane area, kinetic rate and spike
+threshold offset. ``make_profile`` builds it, ``to_scala`` converts ``ephys_batch`` output to
+Scala's feature definitions (600 ms steps, sag as peak/steady deflection), and ``fit_loss``
+scores it: squared z-scores against the family's targets (scale = IQR/1.35 with a floor) plus a
+gene prior that pulls each part's level towards the family's relative expression in the atlas.
+
+The data are not shipped. Point ``AtlasPaths`` at a copy of the berenslab ``mini-atlas``
+repository and the Allen ``trimmed_means.csv`` (see the atlas plan for download links).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import numpy as np
+
+from . import cell_model as cm
+
+# ---------------------------------------------------------------------------
+# Parts list -> genes
+# ---------------------------------------------------------------------------
+
+PART_GENES = {
+    "nav": ["Scn1a", "Scn2a", "Scn8a"], "kdr": ["Kcnb1", "Kcnb2"], "kv3": ["Kcnc1", "Kcnc2"],
+    "km": ["Kcnq2", "Kcnq3", "Kcnq5"], "hcn": ["Hcn1", "Hcn2"],
+    "cav": ["Cacna1a", "Cacna1b", "Cacna1c", "Cacna1d", "Cacna1e"], "sk": ["Kcnn1", "Kcnn2", "Kcnn3"],
+    "kir2": ["Kcnj2", "Kcnj4"], "kir41": ["Kcnj10"], "k2p": ["Kcnk1", "Kcnk2", "Kcnk3", "Kcnk9"],
+    "nalcn": ["Nalcn"], "clleak": ["Clcn2"], "pump": ["Atp1a1", "Atp1a2", "Atp1a3"],
+    "eaat": ["Slc1a2", "Slc1a3"], "cx36": ["Gjd2"], "cx43": ["Gja1"],
+    "ampa": ["Gria1", "Gria2", "Gria3", "Gria4"], "nmda": ["Grin1", "Grin2a", "Grin2b"],
+    "gabaa": ["Gabra1", "Gabra2", "Gabra3", "Gabra4", "Gabra5"],
+    "glycol": ["Pfkfb3", "Ldha", "Slc16a3"], "oxphos": ["Cox4i1", "Slc16a7"],
+}
+
+# Parts the model does not have yet, by the genes that would mark them.
+MISSING_GENES = {
+    "T-type Ca": ["Cacna1g", "Cacna1h", "Cacna1i"], "Kv1": ["Kcna1", "Kcna2"],
+    "Kv4 A-type": ["Kcnd2", "Kcnd3"], "BK": ["Kcnma1"], "NKCC1": ["Slc12a2"], "KCC2": ["Slc12a5"],
+    "Aqp4": ["Aqp4"], "Glul": ["Glul"], "myelin": ["Mbp", "Plp1"], "Cx47/Cx32": ["Gjc2", "Gjb1"],
+    "P2ry12": ["P2ry12"], "THIK-1": ["Kcnk13"], "Hv1": ["Hvcn1"],
+}
+
+ALL_GROUPS = {**PART_GENES, **MISSING_GENES}
+ALL_GENES = sorted({g for genes in ALL_GROUPS.values() for g in genes})
+
+# Scala feature column -> our short name
+SCALA_FEATURES = {
+    "Resting membrane potential (mV)": "rest_mV", "Input resistance (MOhm)": "input_resistance_MOhm",
+    "Membrane time constant (ms)": "tau_ms", "Sag ratio": "sag", "Rheobase (pA)": "rheobase_pA",
+    "Max number of APs": "max_aps_600ms", "AP threshold (mV)": "ap_threshold_mV",
+    "AP width (ms)": "ap_width_ms", "Afterhyperpolarization (mV)": "ahp_mV",
+    "AP amplitude (mV)": "ap_amplitude_mV", "ISI adaptation index": "isi_adaptation",
+}
+VOLTAGE_FEATURES = {"rest_mV", "ap_threshold_mV", "ahp_mV"}
+
+# Allen cluster label -> subclass used here (cortex only; hippocampal clusters dropped)
+_SUBCLASS_KEYS = [
+    ("Astro", "Astro"), ("Oligo", "Oligo"), ("OPC", "OPC"), ("Micro", "Micro-PVM"), ("Endo", "Endo"),
+    ("VLMC", "VLMC"), ("Peri", "Peri"), ("SMC", "SMC"), ("Pvalb", "Pvalb"), ("Sst", "Sst"),
+    ("Vip", "Vip"), ("Lamp5", "Lamp5"), ("Sncg", "Sncg"), ("L2/3 IT", "IT"), ("L4/5 IT", "IT"),
+    ("L5 IT", "IT"), ("L6 IT", "IT"), ("L5 PT", "ET"), ("L6 CT", "CT"), ("NP", "NP"), ("L6b", "L6b"),
+]
+_HIPPOCAMPAL = re.compile(r"HPF|CA\d|DG|ENT|PAR|POST|PRE|SUB|ProS|HATA|TPE|PPP|RSP|ACA|Car3|CR|Ntng1|Mossy")
+
+
+def allen_subclass(label: str) -> str | None:
+    if _HIPPOCAMPAL.search(label):
+        return None
+    s = re.sub(r"^\d+_", "", label)
+    for key, name in _SUBCLASS_KEYS:
+        if key in s:
+            return name
+    return None
+
+
+@dataclass(frozen=True)
+class AtlasPaths:
+    mini_atlas: Path            # clone of github.com/berenslab/mini-atlas
+    allen_trimmed_means: Path   # Allen mouse cortex + hippocampus 10x trimmed_means.csv
+
+    @property
+    def data(self) -> Path:
+        return Path(self.mini_atlas) / "data"
+
+
+# ---------------------------------------------------------------------------
+# Stage 0: reference tables
+# ---------------------------------------------------------------------------
+
+def _pd():
+    import pandas as pd  # pandas is only needed for the reference tables
+    return pd
+
+
+def group_expression(cpm, groups) -> "object":
+    """Median over cells (columns of ``cpm``) of each part's summed CPM, per group label."""
+    pd = _pd()
+    rows = {}
+    for name, cols in groups.groupby(groups).groups.items():
+        c = cpm[[x for x in cols if x in cpm.columns]]
+        r = {}
+        for part, genes in ALL_GROUPS.items():
+            gg = [g for g in genes if g in c.index]
+            r[part] = float(c.loc[gg].sum(axis=0).median()) if gg else np.nan
+        r["n"] = c.shape[1]
+        rows[name] = r
+    return pd.DataFrame(rows).T
+
+
+def patchseq_part_expression(paths: AtlasPaths):
+    """Per-family part expression (CPM) from Scala et al. exon counts; low-quality cells dropped."""
+    pd = _pd()
+    meta = pd.read_csv(paths.data / "m1_patchseq_meta_data.csv", sep="\t")
+    meta = meta[meta["RNA family"] != "low quality"]
+    counts = pd.read_csv(paths.data / "m1_patchseq_exon_counts.csv.gz", index_col=0)
+    lib = counts.sum(axis=0)
+    cpm = counts.loc[[g for g in ALL_GENES if g in counts.index]].div(lib, axis=1) * 1e6
+    fam = meta.set_index("Cell")["RNA family"]
+    fam = fam[fam.index.isin(cpm.columns)]
+    return group_expression(cpm[fam.index], fam)
+
+
+def allen_part_expression(paths: AtlasPaths):
+    """Per-subclass part expression (CPM, median over clusters) from Allen trimmed means."""
+    pd = _pd()
+    tm = pd.read_csv(paths.allen_trimmed_means, index_col=0)
+    tm = tm.loc[[g for g in ALL_GENES if g in tm.index]]
+    lin = 2.0 ** tm.clip(lower=0) - 1.0              # log2(CPM + 1) -> CPM
+    sub = {c: allen_subclass(c) for c in lin.columns}
+    keep = [c for c, s in sub.items() if s]
+    return group_expression(lin[keep], pd.Series({c: sub[c] for c in keep}))
+
+
+def ephys_targets(paths: AtlasPaths):
+    """Median and quartiles of every Scala feature per family, at both temperatures."""
+    pd = _pd()
+    out = []
+    for temp, stem in (("room", "m1_patchseq"), ("physiological", "m1_patchseq_phys_temp")):
+        meta = pd.read_csv(paths.data / f"{stem}_meta_data.csv", sep="\t")
+        ef = pd.read_csv(paths.data / f"{stem}_ephys_features.csv").rename(columns={"cell id": "Cell"})
+        ef = ef.merge(meta[["Cell", "RNA family"]], on="Cell")
+        ef = ef[ef["RNA family"] != "low quality"]
+        for fam, g in ef.groupby("RNA family"):
+            for col, short in SCALA_FEATURES.items():
+                v = g[col].replace([np.inf, -np.inf], np.nan).dropna()
+                out.append({"family": fam, "temperature": temp, "feature": short, "n": len(v),
+                            "median": v.median(), "q25": v.quantile(0.25), "q75": v.quantile(0.75)})
+    return pd.DataFrame(out)
+
+
+def temperature_shift(targets, families=("IT", "ET", "Pvalb", "Sst"), min_n: int = 10) -> dict:
+    """Median room -> physiological change per feature over families recorded at both."""
+    med = targets.pivot_table(index=["family", "feature"], columns="temperature", values="median")
+    n = targets.pivot_table(index=["family", "feature"], columns="temperature", values="n")
+    both = [f for f in families if f in n.index.get_level_values(0) and n.loc[f]["physiological"].min() >= min_n]
+    shift = {}
+    for feat in SCALA_FEATURES.values():
+        vals = []
+        for f in both:
+            r, p = med.loc[(f, feat), "room"], med.loc[(f, feat), "physiological"]
+            vals.append(p - r if feat in VOLTAGE_FEATURES else p / r)
+        shift[feat] = float(np.median(vals))
+    return {"families": both, "shift": shift}
+
+
+def fit_targets(targets, families=("IT", "ET", "Pvalb", "Sst", "Vip", "Lamp5"), min_n: int = 10):
+    """36 °C targets per family: physiological data where n >= min_n, else shifted room data."""
+    pd = _pd()
+    ts = temperature_shift(targets, min_n=min_n)
+    rows = []
+    for fam in families:
+        for feat in SCALA_FEATURES.values():
+            g = targets[(targets.family == fam) & (targets.feature == feat)]
+            if fam in ts["families"]:
+                r = g[g.temperature == "physiological"].iloc[0]
+                med, q25, q75, src = r["median"], r.q25, r.q75, "physiological"
+            else:
+                r = g[g.temperature == "room"].iloc[0]
+                c = ts["shift"][feat]
+                if feat in VOLTAGE_FEATURES:
+                    med, q25, q75 = r["median"] + c, r.q25 + c, r.q75 + c
+                else:
+                    med, q25, q75 = r["median"] * c, r.q25 * c, r.q75 * c
+                src = "room, shifted"
+            rows.append({"family": fam, "feature": feat, "median": med, "q25": q25, "q75": q75,
+                         "source": src, "n": int(r.n)})
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: candidate cells and their score
+# ---------------------------------------------------------------------------
+
+FIT_PARTS = ("nav", "kdr", "kv3", "km", "hcn", "cav", "sk", "kir2", "k2p", "nalcn", "clleak")
+FIT_EXTRA = ("area", "kin", "vt")
+FAMILY_BASE = {"IT": "E", "ET": "E", "Pvalb": "I", "Sst": "I", "Vip": "I", "Lamp5": "I"}
+FIT_FEATURES = ("rest_mV", "input_resistance_MOhm", "tau_ms", "sag", "rheobase_pA", "max_aps_600ms",
+                "ap_threshold_mV", "ap_width_ms", "ahp_mV")
+# lower bound on a feature's scale: absolute for voltages and sag/width, relative for the rest
+SCALE_FLOOR = {"rest_mV": 2.0, "input_resistance_MOhm": 0.15, "tau_ms": 0.15, "sag": 0.03,
+               "rheobase_pA": 0.15, "max_aps_600ms": 0.15, "ap_threshold_mV": 2.0,
+               "ap_width_ms": 0.08, "ahp_mV": 2.0}
+RELATIVE_FLOOR = {"input_resistance_MOhm", "tau_ms", "rheobase_pA", "max_aps_600ms"}
+X_LOW = np.r_[[-4.0] * len(FIT_PARTS), -2.0, -1.5, -15.0]
+X_HIGH = -X_LOW
+STEP_MS, SETTLE_MS = 600.0, 1000.0   # Scala's step length
+
+
+def base_profile(family: str) -> cm.Profile:
+    return cm.NEURON_E if FAMILY_BASE[family] == "E" else cm.NEURON_I
+
+
+def make_profile(family: str, x) -> cm.Profile:
+    """Base cell with part levels x 2**x[i], area x 2**x[-3], kinetics x 2**x[-2], V_T + x[-1] mV."""
+    b = base_profile(family)
+    expr = dict(b.expr)
+    for i, p in enumerate(FIT_PARTS):
+        expr[p] = max(b.expr.get(p, 0.0), 0.02) * 2.0 ** float(x[i])
+    n = len(FIT_PARTS)
+    return replace(b, name=family, expr=expr, area_cm2=b.area_cm2 * 2.0 ** float(x[n]),
+                   kin=b.kin * 2.0 ** float(x[n + 1]), vt=b.vt + float(x[n + 2]))
+
+
+def to_scala(f: dict) -> dict:
+    """``ephys_batch`` features in Scala's definitions (run with step_ms=600)."""
+    sr = f["sag_ratio"]
+    return {"rest_mV": f["rest_mV"], "input_resistance_MOhm": f["input_resistance_MOhm"], "tau_ms": f["tau_ms"],
+            "sag": 1.0 / (1.0 - sr) if sr < 1 else float("nan"), "rheobase_pA": f["rheobase_pA"],
+            "max_aps_600ms": f["max_rate_Hz"] * STEP_MS / 1000.0, "ap_threshold_mV": f["ap_threshold_mV"],
+            "ap_width_ms": f["ap_halfwidth_ms"], "ahp_mV": f["ahp_mV"], "isi_adaptation": f["adaptation_index"]}
+
+
+def target_scales(fit_tgt, family: str) -> dict:
+    t = fit_tgt[fit_tgt.family == family].set_index("feature")
+    out = {}
+    for k in FIT_FEATURES:
+        m = float(t.loc[k, "median"])
+        floor = SCALE_FLOOR[k] * (abs(m) if k in RELATIVE_FLOOR else 1.0)
+        out[k] = (m, max((float(t.loc[k, "q75"]) - float(t.loc[k, "q25"])) / 1.35, floor))
+    return out
+
+
+def gene_prior(allen, family: str, pseudo: float = 50.0, clip: float = 2.0) -> np.ndarray:
+    """log2 expression of each fitted part relative to the base cell's reference type
+    (mean of IT and ET for excitatory cells, Pvalb for interneurons)."""
+    parts = list(FIT_PARTS)
+    ref = allen.loc[["IT", "ET"], parts].mean() if FAMILY_BASE[family] == "E" else allen.loc["Pvalb", parts]
+    return np.clip(np.log2((allen.loc[family, parts] + pseudo) / (ref + pseudo)).to_numpy(float), -clip, clip)
+
+
+def z_scores(feat: dict, scales: dict) -> dict:
+    z = {}
+    for k in FIT_FEATURES:
+        v = feat.get(k)
+        m, s = scales[k]
+        bad = v is None or not np.isfinite(v) or (k == "input_resistance_MOhm" and v <= 0)
+        z[k] = 10.0 if bad else float(np.clip((v - m) / s, -10.0, 10.0))
+    return z
+
+
+def fit_loss(feat: dict, scales: dict, x, prior: np.ndarray, prior_weight: float = 0.5) -> float:
+    x = np.asarray(x, float)
+    n = len(FIT_PARTS)
+    pr = prior_weight * float(np.sum((x[:n] - prior) ** 2)) + 0.1 * float(np.sum((x[n:] / np.r_[1.0, 1.0, 8.0]) ** 2))
+    return sum(v * v for v in z_scores(feat, scales).values()) + pr
+
+
+def evaluate(families, xs) -> list[dict]:
+    """Step protocol for many candidates in one population; Scala-feature dicts in order."""
+    profs = [make_profile(f, x) for f, x in zip(families, xs)]
+    return [to_scala(f) for f in cm.ephys_batch([(p, None) for p in profs], step_ms=STEP_MS, settle_ms=SETTLE_MS)]
+
+
+def _evaluate_chunk(args):
+    return evaluate(*args)
+
+
+def evaluate_parallel(families, xs, processes: int = 1) -> list[dict]:
+    """``evaluate`` split over worker processes (one population per worker)."""
+    if processes <= 1:
+        return evaluate(families, xs)
+    import multiprocessing as mp
+    idx = [list(range(k, len(families), processes)) for k in range(processes)]
+    idx = [ii for ii in idx if ii]
+    jobs = [([families[i] for i in ii], [xs[i] for i in ii]) for ii in idx]
+    with mp.get_context("fork").Pool(len(jobs)) as pool:
+        res = pool.map(_evaluate_chunk, jobs)
+    out = [None] * len(families)
+    for ii, r in zip(idx, res):
+        for i, f in zip(ii, r):
+            out[i] = f
+    return out
+
+
+def fit_families(fit_tgt, allen, families=tuple(FAMILY_BASE), generations: int = 20, lam: int = 12,
+                 mu: int = 4, seed: int = 2026, processes: int = 1, prior_weight: float = 0.5,
+                 log=print) -> dict:
+    """Stage 2: a small evolution strategy per family, all families' candidates simulated together.
+
+    Each generation draws ``lam`` candidates around each family's mean (the mean itself is kept
+    as one candidate after the first generation), recombines the best ``mu`` with log weights,
+    and adapts a per-parameter step from their spread. Returns, per family, the best
+    (loss, x, features, z-scores) found and the loss history."""
+    n = len(FIT_PARTS)
+    scales = {f: target_scales(fit_tgt, f) for f in families}
+    prior = {f: gene_prior(allen, f) for f in families}
+    w = np.log(mu + 0.5) - np.log(np.arange(1, mu + 1))
+    w /= w.sum()
+    s_lo = np.r_[[0.05] * n, 0.05, 0.05, 0.5]
+    s_hi = np.r_[[1.5] * n, 0.8, 0.8, 6.0]
+    state = {f: {"m": np.r_[prior[f], 0.0, 0.0, 0.0], "s": np.r_[[0.6] * n, 0.4, 0.4, 4.0],
+                 "best": (np.inf, None, None, None), "history": []} for f in families}
+    rng = np.random.default_rng(seed)
+    for g in range(generations):
+        fams, xs = [], []
+        for f in families:
+            st = state[f]
+            for j in range(lam):
+                x = st["m"].copy() if (j == 0 and g > 0) else np.clip(st["m"] + st["s"] * rng.standard_normal(n + 3), X_LOW, X_HIGH)
+                fams.append(f)
+                xs.append(x)
+        feats = evaluate_parallel(fams, xs, processes)
+        for f in families:
+            st = state[f]
+            cand = sorted(((fit_loss(o, scales[f], x, prior[f], prior_weight), i) for i, (ff, x, o) in
+                           enumerate(zip(fams, xs, feats)) if ff == f), key=lambda c: c[0])
+            if cand[0][0] < st["best"][0]:
+                i = cand[0][1]
+                st["best"] = (cand[0][0], xs[i], feats[i], z_scores(feats[i], scales[f]))
+            top = np.array([xs[i] for _, i in cand[:mu]])
+            sd = np.sqrt(w @ ((top - st["m"]) ** 2))
+            st["s"] = np.clip(0.6 * st["s"] + 0.4 * 1.3 * sd, s_lo, s_hi)
+            st["m"] = w @ top
+            st["history"].append(cand[0][0])
+        if log:
+            log(f"gen {g:2d}  " + "  ".join(f"{f} {state[f]['best'][0]:.1f}" for f in families))
+    return state
