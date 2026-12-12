@@ -70,8 +70,17 @@ E_PROFILE = cm.NEURON_E
 I_PROFILES = (cm.NEURON_I,)
 TUNABLE = ("W_EE", "W_EE_FAR", "W_EI", "W_IE", "I_BG", "I_CUE", "I_PROBE", "I_TRAIN", "BETA_AMP")
 BASE_PARAMS = {k: globals()[k] for k in TUNABLE}
-# atlas-cell working-memory regime, found on calibration seeds 0-3 (tools/atlas_wm_search.py)
-ATLAS_PARAMS: dict = {}
+# atlas-cell working-memory regime, found on calibration seeds 0-3 (tools/atlas_wm_search.py: 60-config
+# screen on seeds 0-1, trained runs of the top 8 on seeds 0-3, then a local refine on seeds 0-1;
+# picked as the config that both learns assemblies and keeps memory). W_EE_FAR = 0.19 x W_EE. Beta
+# stays at the base tissue's BETA_AMP: the search scored no-beta trials only, and its own beta value
+# (15.4) broke spatial beta on calibration (19% correct), while 9 gave 94% global / 88% spatial.
+ATLAS_PARAMS: dict = {
+    "W_EE": 0.025795766567798938, "W_EE_FAR": 0.19 * 0.025795766567798938,
+    "W_EI": 0.024383393897964893, "W_IE": 0.045105674814179944,
+    "I_BG": 0.22977224021522866, "I_CUE": 5.106295909953643, "I_PROBE": 2.171774069734735,
+    "I_TRAIN": 2.5740075850603983,
+}
 CELL_SET = "base"
 
 
