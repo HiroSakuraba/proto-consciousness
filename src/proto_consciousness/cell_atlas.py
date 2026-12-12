@@ -50,12 +50,13 @@ PART_GENES = {
     "ampa": ["Gria1", "Gria2", "Gria3", "Gria4"], "nmda": ["Grin1", "Grin2a", "Grin2b"],
     "gabaa": ["Gabra1", "Gabra2", "Gabra3", "Gabra4", "Gabra5"],
     "glycol": ["Pfkfb3", "Ldha", "Slc16a3"], "oxphos": ["Cox4i1", "Slc16a7"],
+    "kv1": ["Kcna1", "Kcna2"], "bk": ["Kcnma1"],
 }
 
 # Parts the model does not have yet, by the genes that would mark them.
 MISSING_GENES = {
-    "T-type Ca": ["Cacna1g", "Cacna1h", "Cacna1i"], "Kv1": ["Kcna1", "Kcna2"],
-    "Kv4 A-type": ["Kcnd2", "Kcnd3"], "BK": ["Kcnma1"], "NKCC1": ["Slc12a2"], "KCC2": ["Slc12a5"],
+    "T-type Ca": ["Cacna1g", "Cacna1h", "Cacna1i"],
+    "Kv4 A-type": ["Kcnd2", "Kcnd3"], "NKCC1": ["Slc12a2"], "KCC2": ["Slc12a5"],
     "Aqp4": ["Aqp4"], "Glul": ["Glul"], "myelin": ["Mbp", "Plp1"], "Cx47/Cx32": ["Gjc2", "Gjb1"],
     "P2ry12": ["P2ry12"], "THIK-1": ["Kcnk13"], "Hv1": ["Hvcn1"],
 }
@@ -211,8 +212,9 @@ def fit_targets(targets, families=("IT", "ET", "Pvalb", "Sst", "Vip", "Lamp5"), 
 # Stage 2: candidate cells and their score
 # ---------------------------------------------------------------------------
 
-FIT_PARTS = ("nav", "kdr", "kv3", "km", "hcn", "cav", "sk", "kir2", "k2p", "nalcn", "clleak")
-FIT_EXTRA = ("area", "kin", "vt")
+FIT_PARTS = ("nav", "kdr", "kv3", "km", "hcn", "cav", "sk", "kir2", "k2p", "nalcn", "clleak", "kv1", "bk")
+FIT_EXTRA = ("area", "kin", "vt", "vt_k")
+ABSENT_START = 0.25   # starting level of a fitted part that the base cell lacks (kv1, bk)
 FAMILY_BASE = {"IT": "E", "ET": "E", "Pvalb": "I", "Sst": "I", "Vip": "I", "Lamp5": "I"}
 FIT_FEATURES = ("rest_mV", "input_resistance_MOhm", "tau_ms", "sag", "rheobase_pA", "max_aps_600ms",
                 "ap_threshold_mV", "ap_width_ms", "ahp_mV")
@@ -221,7 +223,8 @@ SCALE_FLOOR = {"rest_mV": 2.0, "input_resistance_MOhm": 0.15, "tau_ms": 0.15, "s
                "rheobase_pA": 0.15, "max_aps_600ms": 0.15, "ap_threshold_mV": 2.0,
                "ap_width_ms": 0.08, "ahp_mV": 2.0}
 RELATIVE_FLOOR = {"input_resistance_MOhm", "tau_ms", "rheobase_pA", "max_aps_600ms"}
-X_LOW = np.r_[[-4.0] * len(FIT_PARTS), -2.0, -1.5, -15.0]
+X_LOW = np.r_[[-4.0] * len(FIT_PARTS), -2.0, -1.5, -15.0, -15.0]
+EXTRA_SCALE = np.r_[1.0, 1.0, 8.0, 8.0]   # prior scale of the extras (log2, log2, mV, mV)
 X_HIGH = -X_LOW
 STEP_MS, SETTLE_MS = 600.0, 1000.0   # Scala's step length
 
@@ -231,14 +234,17 @@ def base_profile(family: str) -> cm.Profile:
 
 
 def make_profile(family: str, x) -> cm.Profile:
-    """Base cell with part levels x 2**x[i], area x 2**x[-3], kinetics x 2**x[-2], V_T + x[-1] mV."""
+    """Base cell with part levels x 2**x[i] (a part the base lacks starts at ``ABSENT_START``),
+    area x 2**x[n], kinetics x 2**x[n+1], V_T + x[n+2] mV and Kdr's offset V_T + x[n+2] + x[n+3]."""
     b = base_profile(family)
     expr = dict(b.expr)
     for i, p in enumerate(FIT_PARTS):
-        expr[p] = max(b.expr.get(p, 0.0), 0.02) * 2.0 ** float(x[i])
+        start = b.expr.get(p, 0.0)
+        expr[p] = (start if start > 0 else ABSENT_START) * 2.0 ** float(x[i])
     n = len(FIT_PARTS)
+    vt = b.vt + float(x[n + 2])
     return replace(b, name=family, expr=expr, area_cm2=b.area_cm2 * 2.0 ** float(x[n]),
-                   kin=b.kin * 2.0 ** float(x[n + 1]), vt=b.vt + float(x[n + 2]))
+                   kin=b.kin * 2.0 ** float(x[n + 1]), vt=vt, vt_k=vt + float(x[n + 3]))
 
 
 def to_scala(f: dict) -> dict:
@@ -281,7 +287,7 @@ def z_scores(feat: dict, scales: dict) -> dict:
 def fit_loss(feat: dict, scales: dict, x, prior: np.ndarray, prior_weight: float = 0.5) -> float:
     x = np.asarray(x, float)
     n = len(FIT_PARTS)
-    pr = prior_weight * float(np.sum((x[:n] - prior) ** 2)) + 0.1 * float(np.sum((x[n:] / np.r_[1.0, 1.0, 8.0]) ** 2))
+    pr = prior_weight * float(np.sum((x[:n] - prior) ** 2)) + 0.1 * float(np.sum((x[n:] / EXTRA_SCALE) ** 2))
     return sum(v * v for v in z_scores(feat, scales).values()) + pr
 
 
@@ -326,9 +332,10 @@ def fit_families(fit_tgt, allen, families=tuple(FAMILY_BASE), generations: int =
     prior = {f: gene_prior(allen, f) for f in families}
     w = np.log(mu + 0.5) - np.log(np.arange(1, mu + 1))
     w /= w.sum()
-    s_lo = np.r_[[0.05] * n, 0.05, 0.05, 0.5]
-    s_hi = np.r_[[1.5] * n, 0.8, 0.8, 6.0]
-    state = {f: {"m": np.r_[prior[f], 0.0, 0.0, 0.0], "s": np.r_[[0.6] * n, 0.4, 0.4, 4.0],
+    k = len(FIT_EXTRA)
+    s_lo = np.r_[[0.05] * n, 0.05, 0.05, 0.5, 0.5]
+    s_hi = np.r_[[1.5] * n, 0.8, 0.8, 6.0, 6.0]
+    state = {f: {"m": np.r_[prior[f], np.zeros(k)], "s": np.r_[[0.6] * n, 0.4, 0.4, 4.0, 4.0],
                  "best": (np.inf, None, None, None), "history": []} for f in families}
     rng = np.random.default_rng(seed)
     for g in range(generations):
@@ -336,7 +343,7 @@ def fit_families(fit_tgt, allen, families=tuple(FAMILY_BASE), generations: int =
         for f in families:
             st = state[f]
             for j in range(lam):
-                x = st["m"].copy() if (j == 0 and g > 0) else np.clip(st["m"] + st["s"] * rng.standard_normal(n + 3), X_LOW, X_HIGH)
+                x = st["m"].copy() if (j == 0 and g > 0) else np.clip(st["m"] + st["s"] * rng.standard_normal(n + k), X_LOW, X_HIGH)
                 fams.append(f)
                 xs.append(x)
         feats = evaluate_parallel(fams, xs, processes)

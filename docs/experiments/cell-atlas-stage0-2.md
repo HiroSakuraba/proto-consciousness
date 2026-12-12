@@ -29,7 +29,7 @@ The data are not stored in the repo. The atlas plan gives the download links.
 | `patchseq_ephys_targets.csv` | Median and quartiles of 11 Scala features, per family, at both temperatures. |
 | `fit_targets_36C.csv` | The 36 °C targets used in the fit. |
 
-Parts the model doesn't have yet are listed too, by the genes that mark them: T-type Ca, Kv1, Kv4, BK, NKCC1, KCC2, Aqp4, Glul, myelin, Cx47/Cx32, P2ry12, THIK-1 and Hv1.
+Parts the model doesn't have yet are listed too, by the genes that mark them: T-type Ca, Kv4, NKCC1, KCC2, Aqp4, Glul, myelin, Cx47/Cx32, P2ry12, THIK-1 and Hv1. (Kv1 and BK were on this list for the first fit; the refit below adds them to the model.)
 
 ### Temperature
 
@@ -57,7 +57,7 @@ The Scala features come from 600 ms current steps. The fit therefore runs `ephys
 
 Scala's ISI adaptation index is a different quantity from ours, so it is reported but not fitted.
 
-## Stage 2: one fitted cell per family
+## Stage 2, first fit: one fitted cell per family
 
 **What was fitted.** Each family starts from a base cell: `neuron_E` for IT and ET, `neuron_I` for Pvalb, Sst, Vip and Lamp5. On top of that base, 14 parameters are fitted:
 - each of 11 channel levels, scaled by 2^x;
@@ -126,7 +126,53 @@ These Allen-style numbers moved by only 3–5 mV against ours. The fast AHP is s
 - **Single compartment.** The fit uses one compartment. Rest, input resistance and τ will move once dendrites are added (stage 1).
 - **One run.** This is one evolution-strategy run per family with a modest budget. The IT loss is dominated by the capped AHP term, so its other parameters are only loosely pinned.
 
+## Stage 2, refit: Kv1, BK and a separate Kdr offset
+
+Three additions to `cell_model`. Each is off by default, so every earlier study is unchanged (full test suite passes):
+
+- **Kv1** (`kv1`, *Kcna1/2*): D-type K⁺ with Golomb et al. 2007 kinetics, a³b, with fast activation (2 ms) and slow inactivation (150 ms).
+- **BK** (`bk`, *Kcnma1*): Ca²⁺- and voltage-gated K⁺. Its half-activation falls 40 mV per decade of Ca²⁺. The Ca²⁺ it sees is the bulk near-membrane Ca²⁺ plus a nanodomain term that follows Cav opening (about 2 µM with every Cav open).
+  - A first version saw only the bulk Ca²⁺, which barely rises per spike, and BK did almost nothing.
+  - With the nanodomain term, BK narrows the IT spike from 1.03 to 0.88 ms.
+- **Kdr offset** (`Profile.vt_k`): Kdr's voltage offset, separate from Nav's `vt`. The default is the same value.
+
+The fit now has 17 parameters: 13 channel levels, area, kinetic rate, `vt` and `vt_k`. Kv1 and BK start at level 0.25 and have their own gene priors. It ran for 25 generations: 1,800 cells, 21 minutes on Frank's 4 CPUs.
+
+| Family | IT | ET | Pvalb | Sst | Vip | Lamp5 |
+|---|---:|---:|---:|---:|---:|---:|
+| First fit (20 generations) | 102.3 | 21.5 | 36.9 | 53.1 | 48.4 | 47.8 |
+| Refit at generation 20 (same budget) | 26.1 | 28.5 | 28.8 | 25.3 | 28.2 | 35.9 |
+| Refit at generation 25 | 23.7 | 22.5 | 24.9 | 22.8 | 25.5 | 30.0 |
+
+### Misfit of the best cell after the refit (z-score)
+
+| Family | Rest | R_in | τ | Sag | Rheobase | Max APs | AP threshold | AP width | Fast AHP |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| IT | −0.9 | 0.4 | 0.9 | −0.3 | 0.6 | 0.1 | −2.0 | −0.4 | −2.2 |
+| ET | −1.8 | −0.0 | −0.6 | 0.8 | −0.3 | −0.3 | −2.5 | −0.1 | −2.2 |
+| Pvalb | −1.2 | −0.5 | 0.3 | −0.3 | −0.5 | −0.1 | −2.7 | −0.5 | −0.5 |
+| Sst | −0.1 | −1.5 | −0.0 | −1.0 | −0.0 | 1.0 | −1.4 | −0.1 | −1.9 |
+| Vip | −0.0 | −1.5 | 1.5 | 0.3 | 0.1 | −0.0 | −2.2 | −1.2 | −1.1 |
+| Lamp5 | −1.3 | −0.6 | 1.1 | −0.5 | 0.0 | −0.0 | −2.7 | 0.8 | −1.1 |
+
+Every feature in every family now lies within 2.7 IQR-units.
+
+- **The fast AHP is fixed.** IT's AHP is now −13.7 mV against a target of −8.1 (it was −58). Sst's is −21.7 against −12.7 (it was −37).
+- **The Kdr offset did most of it.** All six families moved Kdr 6–15 mV to the right of Nav (`vt_k − vt` from +6.3 to +14.9 mV), and cut its level 1.7–7×. With that shift Kdr closes quickly at the trough instead of dragging the cell towards E_K.
+- **BK and Kv1 played small parts.** Both settled at low levels (0.06–0.32).
+  - BK stayed at or below its gene prior, and was pushed 1.7 log₂ under it in IT.
+  - Kv1 stayed near its prior: within about ±0.6 log₂, except Lamp5 at +1.1.
+  - So in this single compartment the AHP fix is Kdr's voltage range, not a new channel.
+  - The interneuron threshold improved through the Kdr offset and `vt`, not through Kv1.
+- **The AP threshold is now the largest remaining miss.** It is 45% of the residual, too low in every family by 1.4–2.7 IQR-units (8–21 mV; the most in Pvalb and Lamp5). In real cells the spike starts in the axon initial segment, and the somatic "threshold" reflects that. One compartment can't show it, so this is the job for stage 1 (adding an axon).
+- **The fit still works against the genes in places.** These are shown in panel b of the figure:
+  - Kdr is 1.8–3.6 log₂ under its prior in five families (Pvalb −0.7);
+  - Kv3 is 2.0–2.9 log₂ under its prior in IT, Pvalb, Sst and Vip;
+  - Cl⁻ leak and K2P are raised in Pvalb.
+  
+  These are the next things to check. Our Kv3 and Kdr reference densities may be too high, or the leak may be standing in for the missing dendrite.
+
 ## Next
 
-1. **Add the missing parts.** Add BK and Kv1 to the parts list, give Kdr its own voltage offset, then rerun stage 2. The test is whether the fast AHP and the interneuron threshold close without fighting the gene prior.
-2. **Stage 1.** Add soma, dendrite and axon compartments, so that input resistance and τ come from morphology rather than from area alone.
+1. **Stage 1.** Add soma, dendrite and axon compartments, so that input resistance and τ come from morphology rather than from area alone. An axon initial segment should move the somatic threshold to where Scala's cells have it.
+2. **Check the reference densities** of Kdr and Kv3, which every fit cuts well below their gene levels.

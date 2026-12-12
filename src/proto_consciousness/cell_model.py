@@ -16,7 +16,12 @@ Base cell types built here:
                  gap junctions. Integrates an activity signal for later differentiation.
 
 Physics (units: mV, ms, mS/cm^2, uA/cm^2, uF/cm^2 = 1, mM, pL):
-- Traub-type Nav/Kdr kinetics and the slow M current follow Pospischil et al. 2008.
+- Traub-type Nav/Kdr kinetics and the slow M current follow Pospischil et al. 2008. Kdr can
+  take its own voltage offset (``vt_k``); by default it shares Nav's ``vt``.
+- Kv1 (D-type) follows the Golomb et al. 2007 fast-spiking model: a^3 b, a fast (2 ms) and
+  b slowly inactivating (150 ms). BK is a phenomenological Ca2+- and voltage-gated K+ current
+  whose half-activation voltage falls as Ca2+ rises, with Ca2+ taken in the Cav nanodomain
+  (bulk near-membrane Ca2+ plus a term that follows Cav opening; 1 ms gating).
 - Reversal potentials are Nernst, from tracked [K+]i, [Na+]i per cell and [K+]o per patch.
 - The Na/K pump is electrogenic (3 Na out, 2 K in, 1 ATP per cycle) and runs on each cell's ATP.
 - ATP is made from lactate (oxidative) and glucose (glycolytic) on a seconds timescale.
@@ -74,6 +79,10 @@ PARTS: dict[str, tuple[str, float, str, str]] = {
     "gabaa":  ("Gabra1", 1.0, "x", "GABA_A receptor expression"),
     "glycol": ("Pfkfb3/Ldha/Slc16a3", 1.0, "x", "glycolysis and lactate export"),
     "oxphos": ("Mito (Cox4i1, Slc16a7)", 1.0, "x", "oxidative ATP from lactate, lactate import"),
+    # added for the atlas fits (stage 2): both are absent (0) in the base profiles, so earlier
+    # studies are unchanged
+    "kv1":    ("Kcna1/Kcna2 (Kv1.1/1.2)", 1.0, "mS/cm2", "D-type K+: low threshold, slowly inactivating (raises spike threshold)"),
+    "bk":     ("Kcnma1 (BK)", 1.0, "mS/cm2", "big-conductance Ca2+- and voltage-activated K+ (fast repolarization)"),
 }
 PART_NAMES = tuple(PARTS)
 
@@ -90,6 +99,7 @@ class Profile:
     transmitter: str = "none"         # "glutamate", "gaba" or "none"
     vt: float = -58.0                 # Nav/Kdr kinetic offset (Pospischil V_T)
     kin: float = 1.0                  # Nav inactivation / Kdr rate factor (lower = broader spikes)
+    vt_k: float | None = None         # Kdr's own kinetic offset; None = same as vt
 
     def level(self, part: str) -> float:
         return float(self.expr.get(part, 0.0))
@@ -171,6 +181,7 @@ class Population:
         self.vol = np.array([p.volume_pl for p in self.profiles])
         self.vt = np.array([p.vt for p in self.profiles])
         self.kin = np.array([p.kin for p in self.profiles])
+        self.vt_k = np.array([p.vt if p.vt_k is None else p.vt_k for p in self.profiles])
         self.is_exc = np.array([p.transmitter == "glutamate" for p in self.profiles])
         self.is_inh = np.array([p.transmitter == "gaba" for p in self.profiles])
         self.is_neuron = self.is_exc | self.is_inh
@@ -183,6 +194,9 @@ class Population:
         self.n_3 = np.full(n, 0.01)     # Kv3 activation
         self.p_m = np.full(n, 0.05)     # M current p
         self.q_h = np.full(n, 0.1)      # HCN q
+        self.a_d = np.full(n, 0.1)      # Kv1 activation a
+        self.b_d = np.full(n, 0.9)      # Kv1 inactivation b
+        self.m_bk = np.zeros(n)         # BK open fraction
         self.ca = np.full(n, 5e-5)      # mM free Ca2+ near membrane
         self.k_i = np.full(n, 130.0)
         self.na_i = np.full(n, 10.0)
@@ -255,8 +269,9 @@ class Population:
         m_inf = a_m / (a_m + b_m)
         a_h = 0.128 * np.exp(-(u - 17.0) / 18.0)
         b_h = 4.0 / (1.0 + np.exp(-(u - 40.0) / 5.0))
-        a_n = 0.032 * _vtrap(-(u - 15.0), 5.0)
-        b_n = 0.5 * np.exp(-(u - 10.0) / 40.0)
+        uk = v - self.vt_k
+        a_n = 0.032 * _vtrap(-(uk - 15.0), 5.0)
+        b_n = 0.5 * np.exp(-(uk - 10.0) / 40.0)
         h_inf, tau_h = a_h / (a_h + b_h), 1.0 / ((a_h + b_h) * self.kin)
         n_inf, tau_n = a_n / (a_n + b_n), 1.0 / ((a_n + b_n) * self.kin)
         self.m_h = h_inf + (self.m_h - h_inf) * np.exp(-dt / tau_h)
@@ -277,12 +292,25 @@ class Population:
         mca = 1.0 / (1.0 + np.exp(-(v + 20.0) / 9.0))
         g_ca = g["cav"] * mca * mca
         sk_open = self.ca ** 2 / (self.ca ** 2 + 4e-4 ** 2)
+        # --- Kv1 (D-type; Golomb et al. 2007) ---
+        a_inf = 1.0 / (1.0 + np.exp(-(v + 50.0) / 20.0))
+        b_inf = 1.0 / (1.0 + np.exp((v + 70.0) / 6.0))
+        self.a_d = a_inf + (self.a_d - a_inf) * np.exp(-dt / 2.0)
+        self.b_d = b_inf + (self.b_d - b_inf) * np.exp(-dt / 150.0)
+        # --- BK: half-activation falls ~40 mV per decade of Ca2+. BK sits in nanodomains of Cav
+        # channels (Fakler & Adelman 2008), so it sees the bulk near-membrane Ca2+ plus a local
+        # term that follows Cav opening instantly (about 2 uM with every Cav open) ---
+        ca_nano = self.ca + 2e-3 * self.lvl["cav"] * mca * mca
+        v_half = 30.0 - 40.0 * np.log10(ca_nano / 4e-4)
+        bk_inf = 1.0 / (1.0 + np.exp(-(v - v_half) / 12.0))
+        self.m_bk = bk_inf + (self.m_bk - bk_inf) * np.exp(-dt / 1.0)
         # --- inward rectifiers (open fraction depends on V - E_K and on [K+]o) ---
         kir2_open = np.sqrt(e_k_o / 3.5) / (1.0 + np.exp((v - e_k - 10.0) / 6.0))
         kir41_open = np.sqrt(e_k_o / 3.5) / (1.0 + np.exp((v - e_k - 40.0) / 25.0))
 
         gK = (g["kdr"] * self.n_k ** 4 + g["kv3"] * self.n_3 ** 2 + g["km"] * self.p_m
-              + g["sk"] * sk_open + g["kir2"] * kir2_open + g["kir41"] * kir41_open + g["k2p"])
+              + g["sk"] * sk_open + g["kir2"] * kir2_open + g["kir41"] * kir41_open + g["k2p"]
+              + g["kv1"] * self.a_d ** 3 * self.b_d + g["bk"] * self.m_bk)
         gNa = g["nav"] * m_inf ** 3 * self.m_h + g["nalcn"]
         g_hcn = g["hcn"] * self.q_h
         f_na_h = 0.44                     # HCN Na share (reversal ~ -30 mV)
