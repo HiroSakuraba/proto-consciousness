@@ -13,8 +13,9 @@ Experiments
 3. Working memory with Miller-style beta control: cue an item, present a distractor from
    another column mid-delay, then a non-specific probe; decode the cued item from the probe
    response. Arms: no beta; global beta (beta high everywhere through the delay, Lundqvist 2016
-   style); spatial beta (beta held high only over the columns not being remembered,
-   Lundqvist 2023 "spatial computing"). The probe always has beta off everywhere, so the
+   style); spatial beta (Lundqvist 2023 "spatial computing": beta released over the target
+   column during encoding, then held high over all columns through the delay to protect synaptic
+   resources and gate distractors). The probe always has beta off everywhere, so the
    readout never uses the controller's knowledge. Glial arms rerun spatial beta with astrocyte
    Kir4.1 knocked out, or Cx43 knocked out.
 4. Latent-space probe: the same measurements (participation ratio, TWO-NN dimension, item
@@ -55,7 +56,7 @@ P_EE, P_EE_FAR, P_EI, P_IE, P_II, P_EP = 0.4, 0.08, 0.5, 0.6, 0.4, 0.5
 I_BG, I_NOISE, I_CUE, I_PROBE = 0.189, 0.9, 2.11, 0.78   # uA/cm2 (working-memory regime found on calibration seeds 0-3)
 T_REST = 750.0                                       # ms of rest between training items
 I_TRAIN = 1.5                                        # uA/cm2, item drive while assemblies learn
-BETA_AMP, BETA_HZ, BETA_BURST_RATE, BETA_CYCLES = 4.0, 20.0, 30.0, 3
+BETA_AMP, BETA_HZ, BETA_BURST_RATE, BETA_CYCLES = 8.0, 20.0, 30.0, 3
 
 T_CUE = (200.0, 450.0)
 T_DISTRACT = (750.0, 900.0)
@@ -253,8 +254,17 @@ def beta_schedule(arm: str, cue: int, pop: cm.Population):
         return lambda t: none
     if arm == "global_beta":
         return lambda t: allp if T_CUE[1] <= t - pop.t0 < T_PROBE[0] else none
-    # spatial: beta held over the columns not being remembered, from cue to probe
-    return lambda t: ~cued_patch if T_CUE[0] <= t - pop.t0 < T_PROBE[0] else none
+    # spatial (Lundqvist 2023): beta released over the target column during encoding,
+    # then held high over all columns through the delay to protect synaptic resources and
+    # gate distractors; off everywhere at probe so readout never uses controller knowledge
+    def _spatial(t):
+        x = t - pop.t0
+        if T_CUE[0] <= x < T_CUE[1]:
+            return ~cued_patch
+        if T_CUE[1] <= x < T_PROBE[0]:
+            return allp
+        return none
+    return _spatial
 
 
 def wm_trial(trained: cm.Population, seed: int, arm: str, cue: int, distractor: int, trial_seed: int) -> dict:

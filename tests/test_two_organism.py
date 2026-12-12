@@ -16,6 +16,7 @@ def test_base_cells_separate_by_channel_expression_alone():
     assert f["progenitor"]["input_resistance_MOhm"] > 150
     # the fast-spiking interneuron has narrower spikes than the excitatory neuron
     assert f["neuron_I"]["ap_halfwidth_ms"] < f["neuron_E"]["ap_halfwidth_ms"]
+    assert 80.0 <= f["neuron_I"]["input_resistance_MOhm"] <= 350.0
 
 
 def test_reversal_potentials_follow_tracked_concentrations():
@@ -95,3 +96,20 @@ def test_paired_memory_removes_column_bias():
         trials.append({"arm": "no_beta", "cue": cue, "distractor": (cue + 2) % T.COLS, "probe_rates": rates})
     pm = T.paired_memory([{"trials": trials}])
     assert abs(pm["no_beta"]["cued_Hz"]["mean"] - 4.0) < 1e-9
+
+
+def test_spatial_beta_releases_only_cued_at_encoding_and_protects_delay():
+    pop = T.build_tissue(0)
+    pop.t0 = 100.0
+    cue = 1
+    cued_patch = (np.arange(pop.n_patches) % T.COLS) == cue
+    sched = T.beta_schedule("spatial_beta", cue, pop)
+    # pre-cue: off everywhere
+    assert not sched(pop.t0 + 50.0).any()
+    # encoding: beta on non-cued patches only
+    assert np.array_equal(sched(pop.t0 + 300.0), ~cued_patch)
+    # delay (including distractor window): beta high on all patches
+    assert sched(pop.t0 + 600.0).all()
+    assert sched(pop.t0 + 800.0).all()
+    # probe: off everywhere so readout never uses controller knowledge
+    assert not sched(pop.t0 + 1400.0).any()

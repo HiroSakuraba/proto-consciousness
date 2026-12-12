@@ -113,7 +113,7 @@ NEURON = Profile(
 # subclass (IT/ET, PV/SST/VIP/Lamp5) is a later move in the same expression space.
 NEURON_E = replace(NEURON, name="neuron_E", transmitter="glutamate", expr=dict(NEURON.expr, km=0.58))
 NEURON_I = replace(
-    NEURON, name="neuron_I", transmitter="gaba", kin=1.0, area_cm2=0.9e-4, volume_pl=2.5,
+    NEURON, name="neuron_I", transmitter="gaba", kin=1.0, area_cm2=1.1e-4, volume_pl=3.0,
     expr=dict(NEURON.expr, kv3=1.0, kdr=1.5, km=0.0, sk=0.05, hcn=0.05, cx36=1.0, nav=1.0))
 
 ASTROCYTE = Profile(
