@@ -43,7 +43,7 @@ The package this builds on (`neural_layer.py`, kept unchanged) ran spiking neuro
 ### The base cells
 
 - **Neuron.** Nav, Kdr, a little Kv3, M current, HCN, Cav/SK and Kir2. A circuit needs both transmitters, so the neuron splits once: **neuron_E** (glutamatergic, the base profile) and **neuron_I** (GABAergic, more Kv3 and Kdr, no M current, Cx36, smaller and faster). Every further subclass is a later move.
-- **Astrocyte.** Kir4.1 dominant plus some K2P, no Nav, EAAT2, Cx43, a strong pump, glycolytic, exports lactate. It is territory-sized, because one astrocyte covers a patch.
+- **Astrocyte.** Kir4.1 and K2P in balance (a near-linear passive I–V), a Na⁺ leak balanced by a strong pump (so it rests a few mV above E_K), no Nav, EAAT2, Cx43, glycolytic, exports lactate. Three per patch form a Cx43 syncytium (120 nS junctions, all-to-all within a patch and one-to-one with each neighbouring patch). The profile and the syncytium came from the Gemini package.
 - **Progenitor (OPC-like).** High input resistance, small Nav and Kdr (it fails to fire a full spike), Ca²⁺-permeable AMPA receptors that receive synapses from local excitatory neurons, no gap junctions. It integrates an activity signal (Ca²⁺ through CP-AMPA) for a later fate decision.
 
 ### Physics that changed
@@ -73,7 +73,8 @@ E→E synapses use Tsodyks–Markram facilitation and depression, as in Mongillo
 
 ### Tissue and task
 
-- **Layout:** a 4 × 2 sheet of patches. Each patch holds 16 neuron_E, 4 neuron_I, 1 astrocyte and 1 progenitor, with a shared [K⁺]o, glutamate and lactate. That makes 176 cells.
+- **Layout:** a 4 × 2 sheet of patches; the four columns wrap into a ring, so no column sits at an edge. Each patch holds 16 neuron_E, 4 neuron_I, 3 astrocytes and 1 progenitor, with a shared [K⁺]o, glutamate and lactate. That makes 192 cells.
+- **Wiring:** random, then each excitatory cell's total E→E and I→E input is equalized at birth, so no column starts out more excitable than another.
 - **Items:** four, one per column.
 - **Training:** each item is driven for 250 ms, 6 times, in shuffled order, with 750 ms rests.
 - **Trial:** cue (250 ms), delay with a distractor from another column (150 ms, mid-delay), then a non-specific probe (150 ms, beta off everywhere).
@@ -110,6 +111,18 @@ It measures:
 
 A level "has a latent space" here if it is low-dimensional relative to its features, carries the task variable, and its geometry repeats across organisms.
 
+### Changes ported from the Gemini package (this revision)
+
+- the astrocyte profile;
+- three Cx43-coupled astrocytes per patch;
+- ring columns;
+- input equalization at birth;
+- leave-one-organism-out decoding for the glial level.
+
+The working-memory settings were **not** re-searched. Rechecked on the four calibration seeds, memory held at +2.5 to +4.1 Hz paired (75–100% correct), a bit weaker than the +3.7 to +6.8 Hz before. The held-out seeds were run after that check.
+
+Not ported: a negative background drive (it makes the network silent by construction), a reset of all ions and synaptic state after training (it hides the slow-state hangover), near-continuous "beta" (90 bursts/s with a 35% floor, effectively tonic inhibition), and its learning settings, which let assembly strength vary from 7 to 85 across organisms.
+
 ## Results (6 held-out organisms)
 
 ### 1. Cell identity (step-current protocol vs literature ranges)
@@ -120,56 +133,57 @@ Each step is measured against the same cell given 0 pA at the same moment, so sl
 |---|---:|---:|---:|---:|---|---|
 | neuron_E | −69.3 | 150 | 1.00 | 43 | rheobase 80 pA, sag 0.13 | **pass** |
 | neuron_I | −67.2 | 379 (target 80–350) | 0.38 | 108 | no adaptation | **miss on input resistance** |
-| astrocyte | −96.1 (target −95 to −80) | 2.2 | none | 0 | linear I–V (ratio 1.00) | **miss on rest by 1 mV** |
+| astrocyte | −92.3 | 5.1 | none | 0 | linear I–V (ratio 1.00) | **pass** |
 | progenitor | −93.3 | 705 | none | 0 | doesn't spike | **pass** |
 
-The two misses are small. The astrocyte sits right at E_K, and the fast interneuron is about 8% too small. In cell-type space, all four types (and neuron vs non-neuron) are perfectly separable: 100% decoding across organisms.
+One small miss is left: the fast interneuron is about 8% too small. In cell-type space, all four types (and neuron vs non-neuron) are perfectly separable: 100% decoding across organisms.
 
 ### 2. Hebbian assemblies
 
-Within-item / between-item E→E weight rose from 4.54 to 7.07, and it rose in every organism (4.51→5.56, 4.46→8.53, 4.71→6.79, 4.44→8.11, 4.44→5.99, 4.67→7.44). Mean E rate: 4.8 Hz.
+Within-item / between-item E→E weight rose from 4.19 to 5.19 on average: 4.05→4.11, 4.34→5.38, 4.16→5.25, 4.28→4.25, 3.94→7.02, 4.38→5.13. So it rose in 5 of 6 organisms and stayed flat in two (one just below its start). Learning is weaker than in the previous revision (4.54 → 7.07), most likely because equalizing inputs at birth removed the head start that the most strongly wired cells used to give each assembly. Mean E rate: 4.9 Hz.
 
 ### 3. Working memory and beta control (48 trials per arm)
 
-| Arm | Memory, paired (Hz) | Correct (chance 0.25) | Distractor trace (Hz) | Distractor-evoked firing (Hz) | Peak [K⁺]o (mM) |
-|---|---:|---:|---:|---:|---:|
-| no beta | **+3.6** [2.7, 4.6] | 0.52 [0.42, 0.63] | +4.9 | 45.0 | 7.25 |
-| global beta | **+5.6** [4.9, 6.3] | 0.75 [0.60, 0.90] | +5.3 | 37.1 | 7.28 |
-| spatial beta | **+2.5** [1.7, 3.3] | 0.42 [0.23, 0.56] | +5.4 | 36.7 | 7.29 |
-| spatial + astrocyte Kir4.1 KO | +2.3 | 0.42 | +5.6 | 36.7 | 7.28 |
-| spatial + astrocyte Cx43 KO | +2.3 | 0.38 | +5.6 | 36.7 | 7.29 |
+| Arm | Memory, paired (Hz) | Correct (chance 0.25) | Distractor trace (Hz) | Distractor-evoked firing (Hz) | Peak [K⁺]o (mM) | Astrocyte V (mV) |
+|---|---:|---:|---:|---:|---:|---:|
+| no beta | **+2.8** [2.4, 3.1] | 0.44 [0.40, 0.48] | +4.8 | 47.1 | 7.09 | −84.4 |
+| global beta | **+4.5** [4.0, 5.0] | 0.58 [0.46, 0.73] | +5.1 | 37.6 | 7.08 | −83.9 |
+| spatial beta | **+1.8** [1.4, 2.3] | 0.29 [0.19, 0.40] | +5.0 | 37.9 | 7.08 | −83.9 |
+| spatial + astrocyte Kir4.1 KO | +1.7 | 0.29 | +5.5 | 37.8 | 7.13 | −79.0 |
+| spatial + astrocyte Cx43 KO | +2.2 | 0.33 | +5.5 | 37.8 | 7.20 | −84.0 |
 
 Paired differences across organisms:
 
-| Comparison | Memory difference (Hz) | Organisms in that direction |
-|---|---:|---|
-| global − none | +1.94 [1.52, 2.36] | 6 of 6 |
-| spatial − none | −1.15 [−1.39, −0.90] | 6 of 6 |
-| spatial − global | −3.09 [−3.42, −2.78] | 6 of 6 |
-| Kir4.1 KO − spatial | −0.19 [−0.34, −0.02] | 4 of 6 |
-| Cx43 KO − spatial | −0.16 [−0.26, −0.07] | 5 of 6 |
+| Comparison | Memory difference (Hz) | Organisms in that direction | Peak [K⁺]o difference (mM) |
+|---|---:|---|---:|
+| global − none | +1.74 [1.44, 2.03] | 6 of 6 | −0.003 |
+| spatial − none | −0.94 [−1.11, −0.78] | 6 of 6 | −0.004 |
+| spatial − global | −2.68 [−2.89, −2.44] | 6 of 6 | −0.001 |
+| Kir4.1 KO − spatial | −0.09 [−0.22, +0.05] | 3 of 6 | +0.045 [0.039, 0.049] |
+| Cx43 KO − spatial | **+0.36** [0.09, 0.63] | 4 of 6 higher | **+0.122** [0.108, 0.139] |
 
 What it shows:
 
-- **The tissue now holds an item without holding activity.** Late-delay firing carries almost nothing about the item (28% decoding, chance 25%), yet the probe brings the remembered assembly back. The memory lives in facilitated synapses on assemblies that Hebbian learning built.
-- **Global beta improves memory** in every organism, and cuts distractor firing by a sixth.
+- **The tissue holds an item without holding activity.** Late-delay firing carries nothing about the item (25% decoding, chance 25%), yet the probe brings the remembered assembly back. The memory lives in facilitated synapses on assemblies that Hebbian learning built.
+- **Global beta improves memory** in every organism, and cuts distractor firing by a fifth (47 → 38 Hz).
 - **Spatial beta, as built here, makes memory worse** in every organism. Releasing only the remembered column from beta lets it fire through the delay, which uses up its synaptic resources. Global beta quiets it too, and that protects the trace. So the Lundqvist 2023 prediction fails in this form. A version where beta is released over the target column only at encoding and readout is the obvious next test.
-- **Beta doesn't erase the distractor.** It cuts distractor firing, but the distractor still leaves a trace as large as the cued item's (about +5 Hz). The probe readout should look for the cued item *against* the distractor, and right now it's a near tie.
-- **Astrocytes matter, a little.** Knocking out Kir4.1 depolarizes astrocytes by 5 mV, and knocking out Kir4.1 or Cx43 lowers memory by about 0.2 Hz. Neuronal pumps still do most K⁺ clearance on this timescale.
-- **Gamma is weak.** The 30–80 Hz share of delay power is 0.28–0.33, against about 0.26 for irregular spiking with no rhythm. The base interneurons aren't producing a clear PING rhythm yet.
+- **Beta doesn't erase the distractor.** It cuts distractor firing, but the distractor still leaves a trace (about +5 Hz) as large as or larger than the cued item's.
+- **The astrocyte syncytium now does measurable K⁺ work.** Knocking out Cx43 raises peak [K⁺]o by 0.12 mM, and Kir4.1 by 0.05 mM, where the single-astrocyte version barely moved it. The Kir4.1 knockout also depolarizes the astrocytes by 5 mV.
+- **But losing the syncytium doesn't hurt memory here; if anything it helps** (+0.36 Hz). The likely reason is that the extra K⁺ makes neurons more excitable, which raises the probe response, and the paired readout counts that as memory. This is the opposite of the Gemini package's claim that Cx43 knockout degrades memory. Its version reset all ions after training and scored with argmax, so the two results are not comparable. Whether glia *help* memory is still open.
+- **Gamma is weak.** The 30–80 Hz share of delay power is 0.30–0.32, against about 0.26 for irregular spiking with no rhythm.
 
 ### 4. Where is the latent space? (same probe at every level)
 
-| Level | Features | Participation ratio | dim90 | TWO-NN | Late-delay item decoding (chance 0.25) | RSA across organisms |
-|---|---:|---:|---:|---:|---:|---:|
-| Neural firing | 128 | 45.8 (36%) | 56 | 14.5 | 0.28 | 0.96 |
-| **Synaptic state (u·x)** | 128 | **3.0 (2%)** | 3 | 2.9 | **0.86** | 0.77 |
-| Glial / extracellular | 48 | 4.6 (10%) | 5 | 3.3 | 0.63 | 0.78 |
-| Cell-type space | 36 | 2.3 (7%) | 4 | 7.0 | type 1.00 | 0.94 |
+| Level | Features | Participation ratio | dim90 | TWO-NN | Late-delay item decoding (chance 0.25) | Train on 5 organisms, test on the 6th | RSA across organisms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Neural firing | 128 | 49.5 (39%) | 56 | 13.0 | 0.25 | (cells differ by organism) | 0.97 |
+| **Synaptic state (u·x)** | 128 | **2.9 (2%)** | 3 | 2.8 | **0.82** | (cells differ by organism) | 0.73 |
+| Glial / extracellular | 48 | 5.0 (10%) | 6.5 | 3.4 | 0.48 | **0.69** | 0.88 |
+| Cell-type space | 36 | 2.4 (7%) | 4 | 7.3 | type 1.00 | type 1.00 | 0.94 |
 
-- **The synaptic state passes all three tests for a latent space.** It is very low-dimensional (about 3 effective dimensions out of 128), it carries the remembered item (86% against 25%), and its geometry repeats across independent organisms.
-- **The spiking population doesn't.** It is high-dimensional and doesn't carry the item in the delay. Its geometry of task phases (cue / delay / probe) does repeat across organisms (0.96).
-- **Glia carry a second, slower copy** (63%). It's most likely a passive residue of the cue (astrocyte Ca²⁺, local [K⁺]o, glutamate, lactate). It's not yet shown to be read.
+- **The synaptic state passes all three tests for a latent space.** It is very low-dimensional (about 3 effective dimensions out of 128), it carries the remembered item (82% against 25%), and its geometry repeats across independent organisms.
+- **The spiking population doesn't.** It is high-dimensional and doesn't carry the item in the delay. Its geometry of task phases (cue / delay / probe) does repeat across organisms (0.97).
+- **Glia carry a second, slower copy, and it transfers between organisms.** A decoder trained on five organisms' glial state reads the item in the sixth at 69%, better than within one organism (48%, which has fewer training trials). That means the glial code is laid out the same way in every organism. It's most likely a passive residue of the cue (astrocyte Ca²⁺, local [K⁺]o, glutamate, lactate), and it's not yet shown to be read.
 
 That's a concrete answer to "where does a latent space emerge" in this organism. It's not in spikes. It's in a slow, low-dimensional state the spikes leave behind (synaptic first, glial second), which the spikes can read back.
 
@@ -178,7 +192,8 @@ That's a concrete answer to "where does a latent space emerge" in this organism.
 - **Spatial computing.** The spatial-beta arm needs the encoding/readout-only release version described above.
 - **Distractor rejection.** Beta reduces distractor *firing* but not its *trace*.
 - **Gamma.** No clear E/I rhythm. The next step is probably PV-like interneuron numbers and time constants (more I cells per patch, faster GABA).
-- **Cell targets.** Two small misses: astrocyte rest (1 mV), interneuron input resistance (8%).
+- **Cell targets.** One small miss: interneuron input resistance (8% high).
+- **Does the glial syncytium help memory?** It now clears K⁺ measurably, but removing it slightly *raises* paired memory (probably through excitability). Separating excitability from memory needs a readout that controls for it, e.g. the probe response to an uncued item in the same trial.
 - **Atlas.** Gene-level comparison is still qualitative. The next step is to load BICCN MOp trimmed-mean expression for the parts-list genes and place IT, ET, PV, SST, VIP, Lamp5, astrocyte, oligodendrocyte, OPC and microglia as anchors in the same space.
 - **Is the glial trace used?** The test is to clamp astrocyte Ca²⁺ or [K⁺]o after the cue and see whether the probe readout changes.
 

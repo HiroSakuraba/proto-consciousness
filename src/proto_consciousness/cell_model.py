@@ -67,7 +67,7 @@ PARTS: dict[str, tuple[str, float, str, str]] = {
     "pump":   ("Atp1a1/Atp1a2/Atp1a3", 4.5, "uA/cm2", "Na/K-ATPase maximal current"),
     "eaat":   ("Slc1a2 (GLT-1)", 2.0, "uA/cm2", "glutamate transporter maximal current"),
     "cx36":   ("Gjd2 (Cx36)", 1.0, "nS", "neuronal gap junction"),
-    "cx43":   ("Gja1 (Cx43)", 8.0, "nS", "astroglial gap junction"),
+    "cx43":   ("Gja1 (Cx43)", 120.0, "nS", "astroglial gap junction (strong: astrocytes form an isopotential syncytium)"),
     "ampa":   ("Gria1/Gria2", 1.0, "x", "AMPA receptor expression (scales incoming excitation)"),
     "cpampa": ("Gria2-lacking AMPA", 1.0, "x", "Ca2+-permeable AMPA fraction"),
     "nmda":   ("Grin1/Grin2b", 1.0, "x", "NMDA receptor expression"),
@@ -118,10 +118,11 @@ NEURON_I = replace(
 
 ASTROCYTE = Profile(
     "astrocyte",
-    {"kdr": 0.05, "kir41": 1.0, "k2p": 0.3, "nalcn": 0.6, "clleak": 0.5, "pump": 1.4,
+    {"kdr": 0.05, "kir41": 0.65, "k2p": 0.75, "nalcn": 2.6, "clleak": 0.8, "pump": 1.6,
      "eaat": 1.0, "cx43": 1.0, "gabaa": 0.1, "glycol": 1.0, "oxphos": 0.4},
-    # one astrocyte covers a patch's territory: its fine processes give it a large membrane
-    area_cm2=5.0e-4, volume_pl=5.0, transmitter="none")
+    # balanced Kir4.1 + K2P gives a near-linear passive I-V; a Na+ leak balanced by the pump sets
+    # rest a few mV above E_K (profile from the Gemini package; three per patch in the tissue)
+    area_cm2=2.2e-4, volume_pl=5.0, transmitter="none")
 
 PROGENITOR = Profile(
     "progenitor",
